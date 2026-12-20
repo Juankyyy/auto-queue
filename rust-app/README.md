@@ -11,7 +11,7 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q` from the repository root. The tag-triggered release and the manually dispatched Auto Release both package `src/main.py` with `scripts/LoLAutoQueue.spec` into `dist/LoLAutoQueue.exe`. The spec embeds `version.txt` and `assets/` at those same relative paths (including `assets/templates/{accept_btn,logo}.png`, `assets/icons/app_icon.{ico,png}` and `assets/fonts/fa-solid-900.ttf`). The Font Awesome font has the separate attribution documented in the project READMEs; the initial Rust crate has no third-party dependencies.
+Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q` from the repository root. The tag-triggered release and the manually dispatched Auto Release both package `src/main.py` with `scripts/LoLAutoQueue.spec` into `dist/LoLAutoQueue.exe`. The spec embeds `version.txt` and `assets/` at those same relative paths (including `assets/templates/{accept_btn,logo}.png`, `assets/icons/app_icon.{ico,png}` and `assets/fonts/fa-solid-900.ttf`). The Font Awesome font has the separate attribution documented in the project READMEs.
 
 ## Python reference behavior and port decisions
 
@@ -34,22 +34,34 @@ Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q
 py -3.12 rust-app/fixtures/vision/reference.py
 ```
 
-OpenCV 5.0.0, single thread, OpenCL disabled. One warmup and median of five detector calls per frame; excludes screenshot acquisition and decoding. The declared centers matched Python for all positives; the known solid cyan false positive was `(320, 221)`.
+For the Rust timing, run from `rust-app/`:
 
-| Case | Python best score | Median (ms) |
-| --- | ---: | ---: |
-| scale_085_edge | 0.999957 | 24.39 |
-| scale_100_client | 1.000000 | 75.13 |
-| scale_118_edge | 0.999965 | 155.39 |
-| negative | 0.249923 | 20.56 |
-| cyan_with_template | 0.266377 | 21.91 |
-| missing_cyan | — | 1.33 |
-| corrupt_cyan | — | 0.91 |
-| cyan_negative | — | 1.29 |
-| cyan_solid_negative | — | 1.43 |
-| calibration_edge | — | 0.21 |
-| too_small | — | 0.01 |
-| blank | 0.000000 | 19.81 |
+```powershell
+cargo test --release --locked --target x86_64-pc-windows-msvc --test vision detector_baseline -- --ignored --nocapture
+```
+
+Same host as above, OpenCV 5.0.0 with one thread and OpenCL off versus Rust release on one thread. Median of five calls after one warmup; excludes capture, PNG decoding and scale resizing. Rust's first call also prepares the FFT workspace and template spectra; the first 1280×720 and 1920×1080 calls took 24.32 and 67.42 ms respectively on this host.
+
+| Case | Python → Rust center (`—` absent) | Python → Rust best score | Python / Rust median (ms) |
+| --- | --- | --- | ---: |
+| scale_085_edge | (119, 41) → (119, 41) | 0.999957 → 0.999957 | 13.63 / 4.35 |
+| scale_100_client | (640, 358) → (640, 358) | 1.000000 → 1.000000 | 47.27 / 17.07 |
+| scale_118_edge | (1755, 1023) → (1755, 1023) | 0.999965 → 0.999966 | 107.73 / 44.94 |
+| negative | — → — | 0.249923 → 0.249913 | 13.91 / 4.15 |
+| cyan_with_template | — → — | 0.266377 → 0.266376 | 18.61 / 4.25 |
+| missing_cyan | (320, 221) → (320, 221) | — | 1.05 / 0.31 |
+| corrupt_cyan | (320, 221) → (320, 221) | — | 0.77 / 0.26 |
+| cyan_negative | — → — | — | 0.77 / 0.32 |
+| cyan_elbow_negative | — → — | — | 0.76 / 0.31 |
+| cyan_open_rim_negative | — → — | — | 0.78 / 0.33 |
+| cyan_detached_rim_negative | — → — | — | 0.76 / 0.40 |
+| cyan_solid_negative | (320, 221) → — | — | 0.78 / 0.46 |
+| calibration_edge | (50, 18) → (50, 18) | — | 0.16 / 0.10 |
+| too_small | — → — | — | <0.01 / <0.01 |
+| blank | — → — | 0.000000 → — | 13.22 / 0.55 |
+| factory_cyan | (640, 345) → (640, 345) | — | 2.37 / 0.75 |
+
+`vision::Detector` uses grayscale zero-mean normalized correlation, with FFTs for the cross product and integral images for local variance. It checks the selected score directly in pixel space and keeps the same default threshold as Python. Correlation is undefined for a constant patch, so Rust skips it; a valid template scoring low does not trigger cyan fallback. When no template can be used, the cyan candidate must resemble a thin rim with a contrasting blue or cyan edge linking both ends. The solid fill, open rim and detached edge cases are rejected. The benchmark verifies detector cost on synthetic frames; it does not measure real client capture or end-to-end latency. PNG decoding is provided by `image` with PNG enabled, and `realfft`/`rustfft` handle the transforms; no OpenCV runtime is needed.
 
 ## Rust profile storage
 

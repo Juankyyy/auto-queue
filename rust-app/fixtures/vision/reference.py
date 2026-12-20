@@ -36,7 +36,15 @@ def build_frame(case):
         x, y, w, h = case["cyan"]
         cyan = (211, 211, 0)
         patch_pixels = frame[y:y + h, x:x + w]
-        if case.get("filled"):
+        shape = case.get("shape")
+        if shape in ("elbow", "open", "detached"):
+            patch_pixels[0] = cyan
+            patch_pixels[:, 0] = cyan
+            if shape != "elbow":
+                patch_pixels[:, -1] = cyan
+            if shape == "detached":
+                frame[y + h + 28, x + 8:x + w - 8] = (120, 90, 0)
+        elif case.get("filled"):
             patch_pixels[:] = cyan
         else:
             patch_pixels[:3] = patch_pixels[-3:] = cyan
@@ -70,8 +78,8 @@ def main():
 
             bot = LoLAutoAccept(log_callback=lambda *_: None)
             for case in cases:
-                path = HERE / f"{case['name']}.png"
-                if args.regenerate and not cv2.imwrite(str(path), build_frame(case)):
+                path = HERE / f"{case.get('frame', case['name'])}.png"
+                if args.regenerate and "frame" not in case and not cv2.imwrite(str(path), build_frame(case)):
                     raise OSError(f"Could not write {path}")
                 frame = cv2.imread(str(path))
                 template_path = {
