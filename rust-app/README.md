@@ -68,3 +68,20 @@ Same host as above, OpenCV 5.0.0 with one thread and OpenCL off versus Rust rele
 The application can open `data::Store::discover()` and run `migrate_legacy()` before loading the profile. It checks the Python repository root first when the executable is built inside that checkout, then beside the executable and in its parent directory. Tests inject absolute paths in temporary directories with `Store::new`. There is no working-directory fallback.
 
 The caller should display or log `SettingsLoad::diagnostic` when present. The session can use defaults, but saving is rejected until the damaged `config.json` is moved aside. `template_png()` returns the user override (including invalid PNG contents for the detector to diagnose) or the embedded factory image when the override is absent. Both migration and settings saves sync a temporary file in the destination directory before publishing it; migration and the first save never replace an existing file. Do not edit or run Python against an active Rust profile: another writer can change an existing file between validation and replacement.
+
+## Windows capture and input
+
+`platform::windows::Desktop` runs on a single Per-Monitor V2 worker. `capture_client()` finds the visible, unowned top-level `RCLIENT` window of `LeagueClientUx.exe` (the title is not used) and returns a borrowed BGRX frame plus an opaque snapshot with its physical client rectangle, DPI and window/process identity. The origin may be negative. The capture buffer is a reusable top-down GDI DIB and covers only the client area. A desktop `BitBlt` cannot recover pixels behind another window, inside a minimized/cloaked window, or off-screen. The current backend also rejects clients spanning monitors. If GDI fails to yield usable League client frames, evaluate Windows Graphics Capture before replacing it.
+
+`click()` consumes the latest capture snapshot from the same backend instance, checks the primary-monitor corner stop, and revalidates the window identity, rectangle, monitor, DPI, occlusion and target hit. It skips a clipped cursor, active mouse capture, a pressed mouse button and window move/menu states. It queues an absolute move and primary-button press/release via one `SendInput` call; Windows can still change focus or window state between validation and dispatch, and successful dispatch does not confirm acceptance by the server. When the engine is connected, it should re-detect the prompt on a new capture after the acceptance delay and pass that snapshot to `click()`. The current executable does not start capture or input.
+
+Run from `rust-app/` on an interactive Windows desktop. The test window has a painted two-color client area and deliberately uses a League-like title. The default test command does not inject input; `LOLAQ_TEST_INPUT=1` opts into one click per monitor, on the test process's own window only.
+
+```powershell
+cargo test --locked --target x86_64-pc-windows-msvc controlled_windows_desktop -- --ignored --nocapture
+$env:LOLAQ_TEST_INPUT = '1'
+cargo test --locked --target x86_64-pc-windows-msvc controlled_windows_desktop -- --ignored --nocapture
+Remove-Item Env:LOLAQ_TEST_INPUT
+```
+
+On the baseline host, the controlled window captured correctly at `(90, 90)` and `(-1830, 90)` on the primary and left-hand secondary monitors. At 96 DPI (100%) both received down/up at the expected client pixel `(123, 53)`. A covered, moved, minimized, hidden or closed target was rejected. Pure coordinate tests cover 96/120/144 DPI (100%/125%/150%) and screen edges; both physical monitors were at 100%, so repeat the interactive test at actual 125% and 150% when available. The app manifest was extracted from the release PE with `mt.exe` and declares `PerMonitorV2`. Live League client pixels and acceptance remain to be validated after engine integration.
