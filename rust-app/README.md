@@ -50,3 +50,9 @@ OpenCV 5.0.0, single thread, OpenCL disabled. One warmup and median of five dete
 | calibration_edge | — | 0.21 |
 | too_small | — | 0.01 |
 | blank | 0.000000 | 19.81 |
+
+## Rust profile storage
+
+The application can open `data::Store::discover()` and run `migrate_legacy()` before loading the profile. It checks the Python repository root first when the executable is built inside that checkout, then beside the executable and in its parent directory. Tests inject absolute paths in temporary directories with `Store::new`. There is no working-directory fallback.
+
+The caller should display or log `SettingsLoad::diagnostic` when present. The session can use defaults, but saving is rejected until the damaged `config.json` is moved aside. `template_png()` returns the user override (including invalid PNG contents for the detector to diagnose) or the embedded factory image when the override is absent. Both migration and settings saves sync a temporary file in the destination directory before publishing it; migration and the first save never replace an existing file. Do not edit or run Python against an active Rust profile: another writer can change an existing file between validation and replacement.
