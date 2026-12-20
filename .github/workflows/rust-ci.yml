@@ -1,0 +1,28 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths: ['rust-app/**', 'assets/templates/**', '.github/workflows/rust-ci.yml']
+  pull_request:
+    paths: ['rust-app/**', 'assets/templates/**', '.github/workflows/rust-ci.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust-app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --target x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc

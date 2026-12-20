@@ -1,0 +1,14 @@
+[
+  {"name":"scale_085_edge","frame_size":[640,480],"scale":0.85,"origin":[0,0],"template":"factory","center":[119,41],"tolerance":2},
+  {"name":"scale_100_client","frame_size":[1280,720],"scale":1.0,"origin":[500,310],"template":"factory","center":[640,358],"tolerance":2},
+  {"name":"scale_118_edge","frame_size":[1920,1080],"scale":1.18,"origin":[1590,966],"template":"factory","center":[1755,1023],"tolerance":2},
+  {"name":"negative","frame_size":[640,480],"template":"factory","center":null},
+  {"name":"cyan_with_template","frame_size":[640,480],"cyan":[250,200,140,42],"template":"factory","center":null},
+  {"name":"missing_cyan","frame_size":[640,480],"cyan":[250,200,140,42],"template":"missing","center":[320,221],"tolerance":1},
+  {"name":"corrupt_cyan","frame_size":[640,480],"cyan":[250,200,140,42],"template":"corrupt","center":[320,221],"tolerance":1},
+  {"name":"cyan_negative","frame_size":[640,480],"cyan":[250,200,42,140],"template":"missing","center":null},
+  {"name":"cyan_solid_negative","frame_size":[640,480],"cyan":[250,200,140,42],"filled":true,"template":"missing","center":null},
+  {"name":"calibration_edge","frame_size":[320,240],"cyan":[0,0,100,36],"template":"missing","center":[50,18],"tolerance":1,"crop":[0,0,170,58]},
+  {"name":"too_small","frame_size":[60,45],"template":"factory","center":null},
+  {"name":"blank","frame_size":[640,480],"blank":true,"template":"factory","center":null}
+]
