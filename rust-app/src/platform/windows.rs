@@ -53,6 +53,11 @@ impl WindowSnapshot {
     pub fn dpi(self) -> u32 {
         self.target.dpi
     }
+
+    /// Compare identity and physical geometry without comparing capture IDs.
+    pub(crate) fn same_target(self, other: Self) -> bool {
+        self.target == other.target
+    }
 }
 
 pub struct ClientCapture<'a> {

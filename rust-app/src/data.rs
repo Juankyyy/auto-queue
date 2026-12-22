@@ -83,7 +83,7 @@ impl Settings {
         }
     }
 
-    fn normalized(self) -> Self {
+    pub(crate) fn normalized(self) -> Self {
         let defaults = Self::default();
         Self {
             delay: round_setting(bounded(Some(self.delay), DELAY_RANGE, defaults.delay)),
@@ -269,6 +269,30 @@ impl Store {
             Err(error) => Err(error),
         }
     }
+
+    /// Stage a validated PNG without changing the active template.
+    pub(crate) fn stage_template_png(&self, png: &[u8]) -> io::Result<StagedTemplate> {
+        let destination = self.root.join(USER_TEMPLATE);
+        let temporary = staged_file(&destination, png)?;
+        Ok(StagedTemplate {
+            temporary,
+            destination,
+        })
+    }
+}
+
+pub(crate) struct StagedTemplate {
+    temporary: NamedTempFile,
+    destination: PathBuf,
+}
+
+impl StagedTemplate {
+    pub(crate) fn publish(self) -> io::Result<()> {
+        self.temporary
+            .persist(self.destination)
+            .map(|_| ())
+            .map_err(|error| error.error)
+    }
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -282,7 +306,7 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+fn staged_file(path: &Path, bytes: &[u8]) -> io::Result<NamedTempFile> {
     let parent = path
         .parent()
         .expect("profile destinations are absolute file paths");
@@ -290,6 +314,11 @@ fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     let mut temporary = NamedTempFile::new_in(parent)?;
     temporary.write_all(bytes)?;
     temporary.as_file().sync_all()?;
+    Ok(temporary)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    let temporary = staged_file(path, bytes)?;
     if replace {
         temporary.persist(path).map_err(|error| error.error)?;
     } else {

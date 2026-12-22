@@ -85,3 +85,11 @@ Remove-Item Env:LOLAQ_TEST_INPUT
 ```
 
 On the baseline host, the controlled window captured correctly at `(90, 90)` and `(-1830, 90)` on the primary and left-hand secondary monitors. At 96 DPI (100%) both received down/up at the expected client pixel `(123, 53)`. A covered, moved, minimized, hidden or closed target was rejected. Pure coordinate tests cover 96/120/144 DPI (100%/125%/150%) and screen edges; both physical monitors were at 100%, so repeat the interactive test at actual 125% and 150% when available. The app manifest was extracted from the release PE with `mt.exe` and declares `PerMonitorV2`. Live League client pixels and acceptance remain to be validated after engine integration.
+
+## Session worker
+
+The Windows entry point for the desktop layer is `engine::Session::start(store, settings, wake)`. Load and migrate the profile before starting; report any settings diagnostic to the user. The worker starts inactive, accepts typed commands and delivers state/operation events; `wake` schedules event handling on the desktop thread. Configuration persistence is owned by the caller, while the worker owns calibration writes. Keep the session alive when recreating the window. To exit, call `shutdown()` to cancel and join the worker; dropping the session also joins it.
+
+A visible prompt must be detected again in a fresh capture of the same client geometry before input can be attempted. After an attempt, the worker must see a usable frame without the prompt before trying another one. `ClickSent` reports input dispatch, not server acceptance. Calibration stops search, waits three seconds, and publishes a validated crop as an atomic PNG replacement before rebuilding detector state. Canceling during the countdown leaves the previous template intact.
+
+Engine tests use a fake desktop and clock. The calibration persistence test uses a synthetic frame and a temporary profile. The development binary remains a scaffold until the desktop layer is wired in; these automated tests do not open or interact with the League client.

@@ -133,6 +133,12 @@ impl RgbImage {
             pixels: self.0.as_raw(),
         }
     }
+
+    pub(crate) fn to_png(&self) -> ImageResult<Vec<u8>> {
+        let mut png = Cursor::new(Vec::new());
+        self.0.write_to(&mut png, image::ImageFormat::Png)?;
+        Ok(png.into_inner())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
