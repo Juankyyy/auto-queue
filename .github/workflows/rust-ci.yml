@@ -3,9 +3,9 @@ name: Rust CI
 on:
   push:
     branches: [main, dev]
-    paths: ['rust-app/**', 'assets/templates/**', '.github/workflows/rust-ci.yml']
+    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/app_icon.png', '.github/workflows/rust-ci.yml']
   pull_request:
-    paths: ['rust-app/**', 'assets/templates/**', '.github/workflows/rust-ci.yml']
+    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/app_icon.png', '.github/workflows/rust-ci.yml']
 
 permissions:
   contents: read
@@ -18,6 +18,8 @@ jobs:
         working-directory: rust-app
     steps:
       - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustc -Vv
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint

@@ -2,6 +2,7 @@
 
 use std::{
     io,
+    panic::{self, AssertUnwindSafe},
     sync::{
         Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
@@ -48,6 +49,7 @@ pub enum Event {
     CalibrationSaved,
     CalibrationFailed,
     Diagnostic(String),
+    WorkerStopped,
 }
 
 /// Dropping the session stops and joins its worker. The wake callback should
@@ -86,12 +88,18 @@ impl Session {
                         wake();
                     }
                 };
-                let (backend, diagnostic) = backend();
-                emit(Event::StateChanged(State::Inactive));
-                if let Some(message) = diagnostic {
-                    emit(Event::Diagnostic(message));
+                let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                    let (backend, diagnostic) = backend();
+                    emit(Event::StateChanged(State::Inactive));
+                    if let Some(message) = diagnostic {
+                        emit(Event::Diagnostic(message));
+                    }
+                    run(backend, settings, requests, &worker_gate, emit);
+                }));
+                if let Err(payload) = result {
+                    emit(Event::WorkerStopped);
+                    panic::resume_unwind(payload);
                 }
-                run(backend, settings, requests, &worker_gate, emit);
             })?;
         Ok(Self {
             commands,
@@ -115,7 +123,9 @@ impl Session {
     }
 
     fn enqueue(&self, command: Option<Command>) -> bool {
-        let mut epoch = self.gate.lock().expect("engine gate poisoned");
+        let Ok(mut epoch) = self.gate.lock() else {
+            return false;
+        };
         if matches!(
             command,
             None | Some(Command::Deactivate | Command::Calibrate)

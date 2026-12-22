@@ -6,5 +6,7 @@ fn main() {
         println!(
             "cargo:rustc-link-arg-bin=LoLAutoQueue=/MANIFESTINPUT:{root}/LoLAutoQueue.manifest"
         );
+        println!("cargo:rustc-link-arg-examples=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-examples=/MANIFESTINPUT:{root}/LoLAutoQueue.manifest");
     }
 }

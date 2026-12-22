@@ -122,6 +122,10 @@ python -m pytest tests -q
 
 CI runs lint + tests on every push/PR to `main`/`dev`.
 
+### Rust desktop preview
+
+The Rust port on `dev` has Home and Settings, an English/Spanish interface, and a Windows notification-area icon. It starts with the bot disabled. While both versions coexist, launch the preview with a separate profile and run only one bot at a time. See [Rust development](rust-app/README.md) for the build and test commands.
+
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE).

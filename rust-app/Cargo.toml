@@ -14,9 +14,19 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts"] }
+egui = { version = "0.38", default-features = false }
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
+fastframe-graphics = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", features = ["wgpu"] }
+fastframe-shell = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-titlebar = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+winit = { version = "0.30", default-features = false }
 windows = { version = "0.62.2", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",

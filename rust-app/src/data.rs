@@ -132,7 +132,7 @@ pub struct SettingsLoad {
     pub diagnostic: Option<io::Error>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Store {
     root: PathBuf,
     legacy_roots: Vec<PathBuf>,

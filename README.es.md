@@ -121,6 +121,10 @@ python -m pytest tests -q
 
 El CI ejecuta lint + tests en cada push/PR a `main`/`dev`.
 
+### Vista previa de escritorio en Rust
+
+La versión Rust de `dev` incluye Inicio, Ajustes, interfaz en español e inglés e icono en el área de notificación de Windows. El bot inicia desactivado. Mientras convivan ambas versiones, usa un perfil separado para la vista previa y activa solo un bot a la vez. Consulta [Desarrollo en Rust](rust-app/README.md) para compilar y probar.
+
 ## Licencia
 
 GPL-3.0 — ver [LICENSE](LICENSE).

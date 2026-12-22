@@ -92,4 +92,39 @@ The Windows entry point for the desktop layer is `engine::Session::start(store, 
 
 A visible prompt must be detected again in a fresh capture of the same client geometry before input can be attempted. After an attempt, the worker must see a usable frame without the prompt before trying another one. `ClickSent` reports input dispatch, not server acceptance. Calibration stops search, waits three seconds, and publishes a validated crop as an atomic PNG replacement before rebuilding detector state. Canceling during the countdown leaves the previous template intact.
 
-Engine tests use a fake desktop and clock. The calibration persistence test uses a synthetic frame and a temporary profile. The development binary remains a scaffold until the desktop layer is wired in; these automated tests do not open or interact with the League client.
+Engine tests use a fake desktop and clock. The calibration persistence test uses a synthetic frame and a temporary profile. These automated tests do not open or interact with the League client.
+
+## Desktop preview
+
+Use a separate profile while the Python app and Rust preview coexist. Do not activate both at once. Run from `rust-app/`:
+
+```powershell
+cargo build --release --locked --target x86_64-pc-windows-msvc
+$profile = Join-Path $env:TEMP ("LoLAutoQueue-Rust-" + [guid]::NewGuid())
+.\target\x86_64-pc-windows-msvc\release\LoLAutoQueue.exe --profile-dir $profile
+```
+
+Without `--profile-dir`, the app uses the standard `Store` discovery and migration. An explicit absolute profile path skips legacy migration. Positions remain physical pixels in `config.json`, and the window uses the default placement if it cannot leave a reachable header on a connected display. Settings save on a worker; the session remains alive when its window closes to the tray. The bot always starts inactive.
+
+The integrated preview passed desktop checks on Windows 11 build 26300 without the League client: restore the minimized first instance, repeatedly reopen from the tray, close while minimized, exit while hidden, and use the native accessibility controls to focus, activate and stop the bot, cancel calibration, and switch languages. A window moved to `(-1800, 150)` restored there after restarting with a temporary profile; both monitors ran at 96 DPI. Placement tests cover 125% and 150% header bounds and disconnected monitors; a physical mixed-DPI desktop was not tested.
+
+The UI uses published egui and AccessKit for Windows accessibility and the FastFrame titlebar for drag, resize and caption controls. For FastFrame's bundled theme files and icons, see the upstream [FastFrame UI NOTICE](https://github.com/crmne/fastframe/blob/v0.20.0/crates/fastframe-ui/NOTICE) (gpui-kit/Apache-2.0, shadcn/ui/MIT, Lucide/ISC and Feather/MIT).
+
+The Windows dependency graph uses GPL-3.0-compatible code licenses; `option-ext` is MPL-2.0 without the Exhibit B secondary-license restriction. Font assets retain their respective SIL OFL and Ubuntu Font licenses. The distributable's attribution and license texts are checked during packaging.
+
+## FastFrame desktop probe
+
+The Windows-only example checks window recreation, tray events, renderer selection, and session-local second launches without starting the queue engine or opening a user profile.
+
+```powershell
+cargo build --release --locked --target x86_64-pc-windows-msvc --example fastframe_probe
+.\target\x86_64-pc-windows-msvc\release\examples\fastframe_probe.exe
+```
+
+Close with **X**, reopen from the notification area, and repeat. Minimize and run the EXE again, then repeat with the window visible and with it closed to the tray. The window counter should increase only after reopening from the tray. Try **Exit probe** from the window and from the tray while hidden. The console reports the renderer and scale for each window and the adapter for DX12.
+
+Launching with `--software-only` asks OpenGL for a nonaccelerated configuration and restricts DX12 to a compatible CPU adapter. This can exercise Windows' WARP renderer on a development machine without changing the installed display drivers. It does not establish compatibility with a fresh Windows installation.
+
+The Windows app and probe lock FastFrame to `v0.20.0` and use the published egui and eframe `0.38.1`, winit `0.30.13`, tray-icon `0.27.0`, and wgpu `30.0.2`. The local toolchain is Rust `1.99.1` MSVC x64. No fork is used.
+
+On Windows 11 Pro build 26300 at 100% DPI, the default probe selected OpenGL. With `--software-only`, FastFrame fell back to DX12 and selected Microsoft Basic Render Driver (WARP, `10.0.26100.10248`). Separate desktop smoke runs verified a second launch with the window visible, minimized, and hidden; three window recreations; keyboard exit with OpenGL; and exit through the native tray menu while hidden with WARP. The smoke runs drove the probe's native window and tray messages. Windows 10 and a clean Windows installation have not been verified.

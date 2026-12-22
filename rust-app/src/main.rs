@@ -1,3 +1,12 @@
+#[cfg(windows)]
+mod ui;
+
+#[cfg(windows)]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ui::run()
+}
+
+#[cfg(not(windows))]
 fn main() {
-    println!("{} — Rust development build", lol_auto_queue::APP_NAME);
+    eprintln!("{} requires Windows.", lol_auto_queue::APP_NAME);
 }

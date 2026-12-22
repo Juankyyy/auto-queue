@@ -7,6 +7,7 @@ struct Fake {
     observations: VecDeque<Observation<(u8, u8)>>,
     clicks: Vec<((u8, u8), [u32; 2])>,
     click: Option<Click>,
+    panic_on_click: bool,
     emergency: bool,
     cancel_on_observe: Option<Gate>,
     cancel_during_preparation: Option<Gate>,
@@ -38,6 +39,7 @@ impl Backend for Fake {
     }
 
     fn click(&mut self, target: Self::Target, center: [u32; 2]) -> Result<Click, String> {
+        assert!(!self.panic_on_click, "test click backend failure");
         self.clicks.push((target, center));
         Ok(self.click.take().unwrap_or(Click::Sent))
     }
@@ -118,6 +120,43 @@ fn prompt(window: u8, snapshot: u8) -> Observation<(u8, u8)> {
         target: (window, snapshot),
         center: [u32::from(snapshot), 7],
     }
+}
+
+#[test]
+fn a_panicking_worker_wakes_the_consumer_and_can_be_joined() {
+    let (wake, woken) = mpsc::channel();
+    let session = Session::spawn(
+        Settings {
+            delay: 0.1,
+            ..Settings::default()
+        },
+        move || {
+            let _ = wake.send(());
+        },
+        || {
+            (
+                Fake {
+                    observations: [prompt(1, 1), prompt(1, 2)].into(),
+                    panic_on_click: true,
+                    ..Fake::default()
+                },
+                None,
+            )
+        },
+    )
+    .unwrap();
+    assert!(session.send(Command::Activate));
+    loop {
+        woken.recv_timeout(Duration::from_secs(3)).unwrap();
+        if session
+            .events()
+            .any(|event| matches!(event, Event::WorkerStopped))
+        {
+            break;
+        }
+    }
+    assert!(!session.send(Command::Deactivate));
+    assert!(session.shutdown().is_err());
 }
 
 #[test]

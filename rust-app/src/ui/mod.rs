@@ -1,0 +1,405 @@
+mod i18n;
+mod instance;
+mod placement;
+mod save;
+mod window;
+
+use std::{
+    collections::VecDeque,
+    io,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
+
+use fastframe_graphics::{Dialog, Graphics};
+use fastframe_shell::{Closed, Headless, Resident, Shell, Waker};
+use fastframe_tray::{Config, Event as TrayEvent, MenuItem, Tray};
+use image::{RgbaImage, imageops::FilterType};
+use lol_auto_queue::{
+    APP_NAME,
+    data::{Language, Settings, Store},
+    engine::{Command, Event, Session, State},
+};
+
+use self::{i18n::Text, instance::Instance, save::Writer};
+
+const SAVE_DELAY: Duration = Duration::from_millis(300);
+const LOG_LIMIT: usize = 100;
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let waker = Waker::default();
+    let Some(instance) =
+        Instance::start(windows::core::w!(r"Local\LoLAutoQueue.Show"), waker.clone())?
+    else {
+        return Ok(());
+    };
+    let store = profile()?;
+    let migration_error = store.migrate_legacy().err();
+    let loaded = store.load_settings()?;
+    let settings = loaded.settings;
+    let engine_waker = waker.clone();
+    let session = Session::start(store.clone(), settings, move || engine_waker.wake())?;
+    let writer = Writer::start(store, waker.clone())?;
+    let tray_waker = waker.clone();
+    let tray = Tray::spawn(
+        Config {
+            id: "lol-auto-queue",
+            title: APP_NAME.into(),
+            icon: idle_icon,
+            template_icon: None,
+            themed_icon: false,
+            menu: vec![
+                MenuItem::action("show", ""),
+                MenuItem::action("enable", ""),
+                MenuItem::action("disable", "").visible(false),
+                MenuItem::action("settings", ""),
+                MenuItem::Separator,
+                MenuItem::action("quit", ""),
+            ],
+        },
+        move || tray_waker.wake(),
+    );
+    let mut app = App {
+        session: Some(session),
+        writer,
+        tray,
+        instance,
+        settings,
+        state: State::Inactive,
+        log: VecDeque::new(),
+        save_due: None,
+        page: Page::Home,
+        close: Closed::Quit,
+        quit: false,
+        show: false,
+    };
+    let text = Text(settings.lang);
+    app.log(text.get(
+        "Ready. Start the bot when you enter the queue.",
+        "Listo. Activa el bot al entrar en cola.",
+    ));
+    if let Some(error) = migration_error {
+        app.log(format!(
+            "{}: {error}",
+            text.get("Profile migration", "Migración del perfil")
+        ));
+    }
+    if let Some(error) = loaded.diagnostic {
+        app.log(format!(
+            "{}: {error}",
+            text.get(
+                "Unable to load settings",
+                "No se pudieron cargar los ajustes"
+            )
+        ));
+    }
+    if app.tray.is_none() {
+        app.log(text.get(
+            "The notification area is unavailable.",
+            "El área de notificación no está disponible.",
+        ));
+    }
+    app.update_tray();
+    fastframe_titlebar::init();
+    fastframe_titlebar::set_enabled(true);
+
+    let mut dx12 = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    dx12.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    let icon = Arc::new(egui::IconData {
+        rgba: app_icon().as_raw().clone(),
+        width: app_icon().width(),
+        height: app_icon().height(),
+    });
+    let result = Shell::new(app, &waker).run(|lease| {
+        let language = lease.peek(|app| app.settings.lang);
+        let graphics = Graphics::new(APP_NAME).dialog(move |trouble| {
+            if language == Language::En {
+                Dialog::english(trouble)
+            } else {
+                Dialog {
+                    title: format!("{APP_NAME} no puede abrir su ventana"),
+                    body: format!(
+                        "No se pudo iniciar OpenGL ni Direct3D. Comprueba el controlador gráfico de Windows.\n\nDetalles: {}",
+                        trouble.details
+                    ),
+                    link: None,
+                    open_label: String::new(),
+                    close_label: "Cerrar".into(),
+                }
+            }
+        });
+        graphics.run_native(
+            || eframe::NativeOptions {
+                viewport: window::viewport(Arc::clone(&icon)),
+                wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+                    wgpu_setup: dx12.clone().into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            || {
+                let lease = lease.clone();
+                Box::new(move |creation| {
+                    let app = lease.take(&creation.egui_ctx);
+                    Ok(Box::new(window::Window::new(app, creation)))
+                })
+            },
+        )
+    });
+    waker.detach();
+    result?;
+    Ok(())
+}
+
+fn profile() -> io::Result<Store> {
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next(), args.next()) {
+        (None, None, None) => Store::discover(),
+        (Some(flag), Some(path), None) if flag == "--profile-dir" => {
+            Store::new(PathBuf::from(path), Vec::new())
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: LoLAutoQueue [--profile-dir <absolute path>]",
+        )),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Home,
+    Settings,
+}
+
+struct App {
+    session: Option<Session>,
+    writer: Writer,
+    tray: Option<Tray>,
+    instance: Instance,
+    settings: Settings,
+    state: State,
+    log: VecDeque<String>,
+    save_due: Option<Instant>,
+    page: Page,
+    close: Closed,
+    quit: bool,
+    show: bool,
+}
+
+impl App {
+    fn log(&mut self, line: impl Into<String>) {
+        if self.log.len() == LOG_LIMIT {
+            self.log.pop_front();
+        }
+        self.log.push_back(line.into());
+    }
+
+    fn text(&self) -> Text {
+        Text(self.settings.lang)
+    }
+
+    fn command(&mut self, command: Command) {
+        if let Some(session) = &self.session
+            && !session.send(command)
+        {
+            self.worker_stopped();
+        }
+    }
+
+    fn worker_stopped(&mut self) {
+        self.session = None;
+        self.state = State::Inactive;
+        self.update_tray();
+        let text = self.text();
+        self.log(text.get("The queue worker stopped.", "El motor de cola se detuvo."));
+    }
+
+    fn settings_changed(&mut self, previous: Settings, ctx: &egui::Context) {
+        if self.settings == previous {
+            return;
+        }
+        if (
+            self.settings.delay,
+            self.settings.threshold,
+            self.settings.auto_deactivate,
+        ) != (previous.delay, previous.threshold, previous.auto_deactivate)
+        {
+            self.command(Command::SetSettings(self.settings));
+        }
+        if self.settings.lang != previous.lang {
+            self.update_tray();
+        }
+        self.schedule_save(ctx);
+    }
+
+    fn schedule_save(&mut self, ctx: &egui::Context) {
+        self.save_due = Some(Instant::now() + SAVE_DELAY);
+        ctx.request_repaint_after(SAVE_DELAY);
+    }
+
+    fn flush_settings(&mut self) {
+        if self.save_due.take().is_some() && !self.writer.save(self.settings) {
+            let text = self.text();
+            self.log(text.get(
+                "Settings could not be saved.",
+                "No se pudieron guardar los ajustes.",
+            ));
+        }
+    }
+
+    fn update_tray(&mut self) {
+        let text = self.text();
+        if let Some(tray) = &mut self.tray {
+            let active = self.state != State::Inactive;
+            tray.set_label("show", text.get("Show window", "Mostrar ventana"));
+            tray.set_label("enable", text.get("Enable bot", "Activar bot"));
+            tray.set_label("disable", text.get("Stop bot", "Detener bot"));
+            tray.set_label("settings", text.get("Open settings", "Abrir ajustes"));
+            tray.set_label("quit", text.get("Exit", "Salir"));
+            tray.set_enabled("enable", self.session.is_some());
+            tray.set_visible("enable", !active);
+            tray.set_visible("disable", active);
+            tray.set_tooltip(format!("{APP_NAME} — {}", text.state(self.state)));
+            tray.set_icon(if active { active_icon } else { idle_icon }, None);
+        }
+    }
+
+    fn handle_engine(&mut self) {
+        let events: Vec<_> = self.session.iter().flat_map(Session::events).collect();
+        let text = self.text();
+        for event in events {
+            let message = match event {
+                Event::StateChanged(state) => {
+                    self.state = state;
+                    self.update_tray();
+                    self.text().state(state)
+                }
+                Event::ClickSent => text.get("Accept click sent.", "Clic de aceptación enviado."),
+                Event::ClickSkipped => {
+                    text.get("Accept click skipped.", "Se omitió el clic de aceptación.")
+                }
+                Event::EmergencyStop => text.get(
+                    "Corner safety stop.",
+                    "Parada de emergencia por cursor en la esquina.",
+                ),
+                Event::CalibrationSaved => text.get("Template saved.", "Plantilla guardada."),
+                Event::CalibrationFailed => text.get(
+                    "Calibration failed. Show the match prompt and try again.",
+                    "Falló la calibración. Muestra el aviso de partida y vuelve a intentarlo.",
+                ),
+                Event::Diagnostic(error) => {
+                    self.log(format!(
+                        "{}: {error}",
+                        text.get("Queue worker", "Motor de cola")
+                    ));
+                    continue;
+                }
+                Event::WorkerStopped => {
+                    self.worker_stopped();
+                    continue;
+                }
+            };
+            self.log(message);
+        }
+    }
+
+    fn process(&mut self, ctx: &egui::Context) {
+        self.handle_engine();
+        self.show |= self.instance.take_show_request();
+        let actions = self.tray.as_ref().map_or_else(Vec::new, Tray::events);
+        self.quit |= actions.contains(&TrayEvent::Menu("quit"));
+        if !self.quit {
+            for action in actions {
+                match action {
+                    TrayEvent::Show | TrayEvent::Menu("show") => self.show = true,
+                    TrayEvent::Menu("settings") => {
+                        self.page = Page::Settings;
+                        self.show = true;
+                    }
+                    TrayEvent::Menu("enable") => self.command(Command::Activate),
+                    TrayEvent::Menu("disable") => self.command(Command::Deactivate),
+                    _ => {}
+                }
+            }
+        }
+        let errors: Vec<_> = self.writer.errors().collect();
+        for error in errors {
+            let text = self.text();
+            self.log(format!(
+                "{}: {error}",
+                text.get(
+                    "Unable to save settings",
+                    "No se pudieron guardar los ajustes"
+                )
+            ));
+        }
+        if let Some(due) = self.save_due {
+            let left = due.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                self.flush_settings();
+            } else {
+                ctx.request_repaint_after(left);
+            }
+        }
+    }
+}
+
+impl Resident for App {
+    fn closed(&self) -> Closed {
+        self.close
+    }
+
+    fn window_gone(&mut self) {
+        self.close = Closed::Quit;
+    }
+
+    fn headless_frame(&mut self, ctx: &egui::Context) -> Headless {
+        self.process(ctx);
+        if self.quit {
+            Headless::Quit
+        } else if std::mem::take(&mut self.show) {
+            Headless::Show
+        } else {
+            Headless::WaitFor(Duration::MAX)
+        }
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(session) = self.session.take()
+            && session.shutdown().is_err()
+        {
+            eprintln!("Queue worker stopped unexpectedly.");
+        }
+        self.flush_settings();
+        self.tray = None;
+    }
+}
+
+fn app_icon() -> &'static RgbaImage {
+    static ICON: OnceLock<RgbaImage> = OnceLock::new();
+    ICON.get_or_init(|| {
+        image::load_from_memory(include_bytes!("../../../assets/icons/app_icon.png"))
+            .expect("the embedded app icon is a PNG")
+            .into_rgba8()
+    })
+}
+
+fn idle_icon(size: usize) -> Vec<u8> {
+    image::imageops::resize(app_icon(), size as u32, size as u32, FilterType::Triangle).into_raw()
+}
+
+fn active_icon(size: usize) -> Vec<u8> {
+    let mut icon = idle_icon(size);
+    let radius = (size / 5).max(1);
+    let center = size.saturating_sub(radius);
+    for y in center.saturating_sub(radius)..size {
+        for x in center.saturating_sub(radius)..size {
+            if x.abs_diff(center).pow(2) + y.abs_diff(center).pow(2) < radius.pow(2) {
+                let start = (y * size + x) * 4;
+                icon[start..start + 4].copy_from_slice(&[0, 230, 118, 255]);
+            }
+        }
+    }
+    icon
+}
