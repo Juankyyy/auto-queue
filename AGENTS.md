@@ -7,7 +7,7 @@ LoL Auto Queue es una aplicación de escritorio para Windows 10/11 x64 que detec
 - `src/ui/` contiene la interfaz, la bandeja y la instancia única; `src/engine/`, el motor; `src/vision/`, la detección; y `src/platform/windows/`, la captura y la entrada nativas.
 - `src/ui/i18n.rs` contiene textos localizados; algunos textos también están junto a los componentes. Añade o actualiza ambos idiomas cuando cambies texto visible.
 - `src/data.rs` gestiona ajustes, plantillas y migración. Conserva la compatibilidad con versiones anteriores y no leas ni modifiques `stats.json`.
-- `assets/` contiene los recursos integrados en el ejecutable. Los cambios visibles para el usuario se documentan en `README.md` y `README.es.md` cuando corresponda.
+- `assets/` contiene los recursos integrados en el ejecutable. Los cambios visibles para el usuario se documentan en `README.md`, en inglés, cuando corresponda.
 
 ## Desarrollo y verificación
 
