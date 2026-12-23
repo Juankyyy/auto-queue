@@ -3,22 +3,17 @@ use lol_auto_queue::engine::State;
 use std::time::{Duration, Instant};
 
 #[test]
-fn waits_until_the_window_is_confirmed_hidden() {
+fn starts_without_waiting_for_the_window_to_minimize() {
     let start = Instant::now();
     let mut activation = Activation::default();
-    activation.request(start);
-    assert_eq!(activation.decide(start, false), ActivationDecision::Wait);
+    activation.request();
+    assert_eq!(activation.decide(start), ActivationDecision::Start);
     assert!(activation.pending());
     assert_eq!(
-        activation.decide(start + Duration::from_millis(100), true),
-        ActivationDecision::Start
-    );
-    assert!(activation.pending());
-    assert_eq!(
-        activation.decide(start + Duration::from_millis(200), true),
+        activation.decide(start + Duration::from_millis(200)),
         ActivationDecision::Wait
     );
-    activation.request(start + Duration::from_millis(200));
+    activation.request();
     assert!(activation.pending());
     activation.confirm(State::Inactive);
     assert!(activation.pending());
@@ -27,40 +22,24 @@ fn waits_until_the_window_is_confirmed_hidden() {
 }
 
 #[test]
-fn cancellation_and_failed_minimization_do_not_start() {
+fn cancellation_before_start_does_not_start() {
     let start = Instant::now();
     let mut activation = Activation::default();
-    activation.request(start);
+    activation.request();
     activation.cancel();
-    assert_eq!(activation.decide(start, true), ActivationDecision::Wait);
-    activation.request(start);
-    activation.request(start + Duration::from_secs(2));
-    assert_eq!(
-        activation.decide(start + Duration::from_secs(3), false),
-        ActivationDecision::MinimizeFailed
-    );
+    assert_eq!(activation.decide(start), ActivationDecision::Wait);
     assert!(!activation.pending());
-    assert_eq!(
-        activation.decide(start + Duration::from_secs(4), true),
-        ActivationDecision::Wait
-    );
 }
 
 #[test]
-fn showing_cancels_only_before_start_and_start_timeout_cancels() {
+fn start_timeout_cancels() {
     let start = Instant::now();
     let mut activation = Activation::default();
-    activation.request(start);
-    activation.cancel_waiting();
-    assert!(!activation.pending());
-    assert_eq!(activation.decide(start, true), ActivationDecision::Wait);
-
-    activation.request(start);
-    assert_eq!(activation.decide(start, true), ActivationDecision::Start);
-    activation.cancel_waiting();
+    activation.request();
+    assert_eq!(activation.decide(start), ActivationDecision::Start);
     assert!(activation.pending());
     assert_eq!(
-        activation.decide(start + Duration::from_secs(3), false),
+        activation.decide(start + Duration::from_secs(3)),
         ActivationDecision::StartFailed
     );
     assert!(!activation.pending());

@@ -265,7 +265,7 @@ struct App {
 enum Activation {
     #[default]
     Idle,
-    Waiting(Instant),
+    Waiting,
     Starting(Instant),
 }
 
@@ -273,14 +273,13 @@ enum Activation {
 enum ActivationDecision {
     Wait,
     Start,
-    MinimizeFailed,
     StartFailed,
 }
 
 impl Activation {
-    fn request(&mut self, now: Instant) {
+    fn request(&mut self) {
         if matches!(self, Self::Idle) {
-            *self = Self::Waiting(now);
+            *self = Self::Waiting;
         }
     }
 
@@ -292,33 +291,17 @@ impl Activation {
         !matches!(self, Self::Idle)
     }
 
-    fn waiting(&self) -> bool {
-        matches!(self, Self::Waiting(_))
-    }
-
-    fn cancel_waiting(&mut self) {
-        if self.waiting() {
-            self.cancel();
-        }
-    }
-
     fn confirm(&mut self, state: State) {
         if matches!(self, Self::Starting(_)) && state != State::Inactive {
             self.cancel();
         }
     }
 
-    fn decide(&mut self, now: Instant, window_hidden: bool) -> ActivationDecision {
+    fn decide(&mut self, now: Instant) -> ActivationDecision {
         match *self {
-            Self::Waiting(_) if window_hidden => {
+            Self::Waiting => {
                 *self = Self::Starting(now);
                 ActivationDecision::Start
-            }
-            Self::Waiting(since)
-                if now.saturating_duration_since(since) >= Duration::from_secs(3) =>
-            {
-                self.cancel();
-                ActivationDecision::MinimizeFailed
             }
             Self::Starting(since)
                 if now.saturating_duration_since(since) >= Duration::from_secs(3) =>
@@ -365,23 +348,16 @@ impl App {
 
     fn request_activation(&mut self) {
         if self.session.is_some() && self.state == State::Inactive && !self.activation.pending() {
-            self.activation.request(Instant::now());
+            self.activation.request();
             self.update_tray();
         }
     }
 
-    fn complete_activation(&mut self, window_hidden: bool) {
+    fn complete_activation(&mut self) {
         let was_pending = self.activation.pending();
-        match self.activation.decide(Instant::now(), window_hidden) {
+        match self.activation.decide(Instant::now()) {
             ActivationDecision::Wait => {}
             ActivationDecision::Start => self.command(Command::Activate),
-            ActivationDecision::MinimizeFailed => {
-                let text = self.text();
-                self.log(text.get(
-                    "Could not minimize the window; the bot was not started.",
-                    "No se pudo minimizar la ventana; el bot no se activó.",
-                ));
-            }
             ActivationDecision::StartFailed => {
                 self.command(Command::Deactivate);
                 let text = self.text();
@@ -591,11 +567,9 @@ impl Resident for App {
         if self.quit {
             Headless::Quit
         } else if std::mem::take(&mut self.show) {
-            self.activation.cancel_waiting();
-            self.update_tray();
             Headless::Show
         } else {
-            self.complete_activation(true);
+            self.complete_activation();
             Headless::WaitFor(if self.activation.pending() {
                 Duration::from_millis(100)
             } else {

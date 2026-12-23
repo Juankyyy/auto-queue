@@ -146,8 +146,8 @@ impl Window {
                 });
             });
         ui.label(text.get(
-            "The app minimizes on start. Keep the League client visible and unobstructed. Move the cursor to a primary-monitor corner for an emergency stop.",
-            "La aplicación se minimiza al activar el bot. Mantén visible y sin cubrir el cliente de League. Mueve el cursor a una esquina del monitor principal para detener el bot.",
+            "Keep the League client visible and unobstructed. Move the cursor to a primary-monitor corner for an emergency stop.",
+            "Mantén visible y sin cubrir el cliente de League. Mueve el cursor a una esquina del monitor principal para detener el bot.",
         ));
         ui.checkbox(
             &mut self.app.settings.log_visible,
@@ -257,23 +257,14 @@ impl eframe::App for Window {
             };
             self.app.flush_settings();
         } else if std::mem::take(&mut self.app.show) {
-            self.app.activation.cancel_waiting();
-            self.app.update_tray();
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             if self.app.activation.pending() {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         } else if self.app.activation.pending() {
-            let minimized = frame
-                .winit_window()
-                .and_then(|window| window.is_minimized())
-                == Some(true);
-            self.app.complete_activation(minimized);
+            self.app.complete_activation();
             if self.app.activation.pending() {
-                if self.app.activation.waiting() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                }
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         }
