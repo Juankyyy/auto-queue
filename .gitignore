@@ -28,7 +28,7 @@ MANIFEST
 
 # PyInstaller
 *.manifest
-!rust-app/LoLAutoQueue.manifest
+!LoLAutoQueue.manifest
 # (se permite el spec del proyecto para builds reproducibles)
 *.spec
 !LoLAutoQueue.spec
@@ -96,3 +96,4 @@ config.json
 stats.json
 
 /rust-app/target/
+/target/

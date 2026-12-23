@@ -154,6 +154,57 @@ fn prefers_the_python_repository_when_run_from_cargo_target() {
 }
 
 #[test]
+fn migrates_from_the_rust_repository_when_run_from_cargo_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    let exe_dir = repo.join("target/x86_64-pc-windows-msvc/release");
+    fs::create_dir_all(&exe_dir).unwrap();
+    fs::create_dir(repo.join("src")).unwrap();
+    fs::create_dir(repo.join("templates")).unwrap();
+    fs::write(repo.join("src/data.rs"), b"").unwrap();
+    fs::write(repo.join("Cargo.toml"), b"").unwrap();
+    fs::write(repo.join("LoLAutoQueue.rc"), b"").unwrap();
+    fs::write(repo.join(CONFIG), br#"{"lang":"es","delay":1.25}"#).unwrap();
+    fs::write(repo.join(LEGACY_TEMPLATE), b"repository override").unwrap();
+    fs::write(repo.join("stats.json"), b"historical").unwrap();
+
+    let store = Store::for_installation(
+        Some(temp.path().join("home")),
+        &exe_dir.join("LoLAutoQueue.exe"),
+    )
+    .unwrap();
+    store.migrate_legacy().unwrap();
+    let settings = store.load_settings().unwrap().settings;
+    assert_eq!(settings.lang, Language::Es);
+    assert_eq!(settings.delay, 1.25);
+    assert_eq!(
+        store.template_png().unwrap().as_ref(),
+        b"repository override"
+    );
+    assert_eq!(fs::read(repo.join("stats.json")).unwrap(), b"historical");
+    assert!(!store.root().join("stats.json").exists());
+}
+
+#[test]
+fn does_not_migrate_from_an_unrelated_rust_repository() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("other");
+    let exe_dir = repo.join("target/x86_64-pc-windows-msvc/release");
+    fs::create_dir_all(&exe_dir).unwrap();
+    fs::create_dir(repo.join("src")).unwrap();
+    fs::write(repo.join("src/data.rs"), b"").unwrap();
+    fs::write(repo.join("Cargo.toml"), b"").unwrap();
+    fs::write(repo.join(CONFIG), br#"{"lang":"es"}"#).unwrap();
+    let store = Store::for_installation(
+        Some(temp.path().join("home")),
+        &exe_dir.join("LoLAutoQueue.exe"),
+    )
+    .unwrap();
+    store.migrate_legacy().unwrap();
+    assert!(!store.root().join(CONFIG).exists());
+}
+
+#[test]
 fn commits_replacements_and_never_clobbers_migrations() {
     let (_dir, store) = profile();
     let path = store.root().join(CONFIG);

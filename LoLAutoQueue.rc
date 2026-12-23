@@ -1,6 +1,6 @@
 #include "version.h"
 
-1 ICON "../assets/icons/app_icon.ico"
+1 ICON "assets/icons/app_icon.ico"
 
 1 VERSIONINFO
 FILEVERSION APP_VERSION_NUM

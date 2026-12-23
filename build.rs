@@ -5,12 +5,12 @@ use std::{
 };
 
 fn main() {
-    const VERSION: &str = "../version.txt";
+    const VERSION: &str = "version.txt";
     for source in [
         VERSION,
         "LoLAutoQueue.manifest",
         "LoLAutoQueue.rc",
-        "../assets/icons/app_icon.ico",
+        "assets/icons/app_icon.ico",
     ] {
         println!("cargo:rerun-if-changed={source}");
     }

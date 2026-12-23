@@ -6,8 +6,8 @@ use lol_auto_queue::vision::{
 };
 use serde::Deserialize;
 
-const FACTORY: &[u8] = include_bytes!("../../assets/templates/accept_btn.png");
-const FACTORY_EN: &[u8] = include_bytes!("../../assets/templates/accept_btn_en.png");
+const FACTORY: &[u8] = include_bytes!("../assets/templates/accept_btn.png");
+const FACTORY_EN: &[u8] = include_bytes!("../assets/templates/accept_btn_en.png");
 const CORRUPT: &[u8] = include_bytes!("../fixtures/vision/corrupt.png");
 const BLANK: &[u8] = include_bytes!("../fixtures/vision/blank.png");
 

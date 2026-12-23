@@ -6,8 +6,8 @@ use crate::{
 
 use super::{Backend, CalibrationFailure, Click, Observation};
 
-const FACTORY_SPANISH: &[u8] = include_bytes!("../../../assets/templates/accept_btn.png");
-const FACTORY_ENGLISH: &[u8] = include_bytes!("../../../assets/templates/accept_btn_en.png");
+const FACTORY_SPANISH: &[u8] = include_bytes!("../../assets/templates/accept_btn.png");
+const FACTORY_ENGLISH: &[u8] = include_bytes!("../../assets/templates/accept_btn_en.png");
 
 fn add_factory_appearances(
     mut template: Template,

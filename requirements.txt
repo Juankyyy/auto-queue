@@ -1,6 +1,0 @@
-# Dependencias de la app (pineadas; probadas con Python 3.12 en Windows).
-pyautogui==0.9.54
-opencv-python==5.0.0.93
-pillow==12.3.0
-numpy==2.5.3
-pystray==0.19.5

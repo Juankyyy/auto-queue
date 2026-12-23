@@ -16,7 +16,7 @@ use crate::APP_NAME;
 const CONFIG: &str = "config.json";
 const LEGACY_TEMPLATE: &str = "templates/accept_btn.png";
 const USER_TEMPLATE: &str = "assets/templates/accept_btn.png";
-const FACTORY_TEMPLATE: &[u8] = include_bytes!("../../assets/templates/accept_btn.png");
+const FACTORY_TEMPLATE: &[u8] = include_bytes!("../assets/templates/accept_btn.png");
 
 pub const DELAY_RANGE: std::ops::RangeInclusive<f64> = 0.1..=3.0;
 pub const THRESHOLD_RANGE: std::ops::RangeInclusive<f64> = 0.50..=0.99;
@@ -153,8 +153,11 @@ impl Store {
                 io::Error::new(io::ErrorKind::InvalidInput, "invalid executable path")
             })?;
         let repository = exe_dir.ancestors().find(|ancestor| {
-            ancestor.join("pyproject.toml").is_file()
-                && ancestor.join("src/config_store.py").is_file()
+            (ancestor.join("pyproject.toml").is_file()
+                && ancestor.join("src/config_store.py").is_file())
+                || (ancestor.join("Cargo.toml").is_file()
+                    && ancestor.join("src/data.rs").is_file()
+                    && ancestor.join("LoLAutoQueue.rc").is_file())
         });
         let legacy_roots = repository
             .into_iter()

@@ -1,8 +1,8 @@
-# Rust port development
+# Rust development and validation
 
-The Rust package lives alongside the existing Python application. It does not replace the launcher or release workflows.
+The Rust package is the primary application. The Python source is available in Git history.
 
-Run from `rust-app/` on Windows x64 with Rustup and the MSVC build tools:
+Run from the repository root on Windows x64 with Rustup and the MSVC build tools:
 
 ```powershell
 cargo fmt --all -- --check
@@ -11,7 +11,7 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q` from the repository root. The tag-triggered release and the manually dispatched Auto Release both package `src/main.py` with `scripts/LoLAutoQueue.spec` into `dist/LoLAutoQueue.exe`. The spec embeds `version.txt` and `assets/` at those same relative paths (including `assets/templates/{accept_btn,logo}.png`, `assets/icons/app_icon.{ico,png}` and `assets/fonts/fa-solid-900.ttf`). The Font Awesome font has the separate attribution documented in the project READMEs.
+CI builds the Rust package. Both release workflows stage the Rust executable and third-party notices, publish `dist/LoLAutoQueue.exe`, and attach a separate license archive. No release is triggered by the build commands above.
 
 ## Python reference behavior and port decisions
 
@@ -28,13 +28,9 @@ Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q
 
 ## Synthetic vision corpus
 
-`fixtures/vision/cases.json` records expected centers (or absence), per-axis tolerance and the expected bounded calibration crop `[left, top, right, bottom]`. Its cases use synthetic frames built over a procedural background with either the shared factory button or procedural cyan shapes. The separate calibration fixtures described below include an anonymized real Spanish crop and a synthetic English variant. `corrupt.png` is deliberately invalid; `missing.png` does not exist. A filled cyan rectangle is a known Python false positive and an intentional Rust negative. Real prompts at different client sizes, DPI levels and languages remain to be collected. Generate again with `--regenerate` (only when changing the fixture recipes); run the reference from the repo root:
+`fixtures/vision/cases.json` records expected centers (or absence), per-axis tolerance and the expected bounded calibration crop `[left, top, right, bottom]`. Its cases use synthetic frames built over a procedural background with either the shared factory button or procedural cyan shapes. The separate calibration fixtures described below include an anonymized real Spanish crop and a synthetic English variant. `corrupt.png` is deliberately invalid; `missing.png` does not exist. A filled cyan rectangle is a known Python false positive and an intentional Rust negative. Real prompts at different client sizes, DPI levels and languages remain to be collected. The historical Python reference and its dependencies are available in Git history.
 
-```powershell
-py -3.12 rust-app/fixtures/vision/reference.py
-```
-
-For the Rust timing, run from `rust-app/`:
+For the Rust timing, run from the repository root:
 
 ```powershell
 cargo test --release --locked --target x86_64-pc-windows-msvc --test vision detector_baseline -- --ignored --nocapture
@@ -69,7 +65,7 @@ With a calibrated template plus both factory templates (nine scaled variants), t
 
 ## Rust profile storage
 
-The application can open `data::Store::discover()` and run `migrate_legacy()` before loading the profile. It checks the Python repository root first when the executable is built inside that checkout, then beside the executable and in its parent directory. Tests inject absolute paths in temporary directories with `Store::new`. There is no working-directory fallback.
+The application can open `data::Store::discover()` and run `migrate_legacy()` before loading the profile. It checks the Rust or legacy Python repository root first when the executable is built inside that checkout, then beside the executable and in its parent directory. Tests inject absolute paths in temporary directories with `Store::new`. There is no working-directory fallback.
 
 The caller should display or log `SettingsLoad::diagnostic` when present. The session can use defaults, but saving is rejected until the damaged `config.json` is moved aside. `template_png()` returns the user override (including invalid PNG contents for the detector to diagnose) or the embedded factory image when the override is absent. Both migration and settings saves sync a temporary file in the destination directory before publishing it; migration and the first save never replace an existing file. Do not edit or run Python against an active Rust profile: another writer can change an existing file between validation and replacement.
 
@@ -77,9 +73,9 @@ The caller should display or log `SettingsLoad::diagnostic` when present. The se
 
 `platform::windows::Desktop` runs on a single Per-Monitor V2 worker. `capture_client()` finds the visible, unowned top-level `RCLIENT` window of `LeagueClientUx.exe` (the title is not used) and returns a borrowed BGRX frame plus an opaque snapshot with its physical client rectangle, DPI and window/process identity. The origin may be negative. The capture buffer is a reusable top-down GDI DIB and covers only the client area. A desktop `BitBlt` cannot recover pixels behind another window, inside a minimized/cloaked window, or off-screen. The current backend also rejects clients spanning monitors. If GDI fails to yield usable League client frames, evaluate Windows Graphics Capture before replacing it.
 
-`click()` consumes the latest capture snapshot from the same backend instance, checks the primary-monitor corner stop, and revalidates the window identity, rectangle, monitor, DPI, occlusion and target hit. It skips a clipped cursor, active mouse capture, a pressed mouse button and window move/menu states. It queues an absolute move and primary-button press/release via one `SendInput` call; Windows can still change focus or window state between validation and dispatch, and successful dispatch does not confirm acceptance by the server. When the engine is connected, it should re-detect the prompt on a new capture after the acceptance delay and pass that snapshot to `click()`. The current executable does not start capture or input.
+`click()` consumes the latest capture snapshot from the same backend instance, checks the primary-monitor corner stop, and revalidates the window identity, rectangle, monitor, DPI, occlusion and target hit. It skips a clipped cursor, active mouse capture, a pressed mouse button and window move/menu states. It queues an absolute move and primary-button press/release via one `SendInput` call; Windows can still change focus or window state between validation and dispatch, and successful dispatch does not confirm acceptance by the server. The engine re-detects the prompt after the acceptance delay before attempting a click.
 
-Run from `rust-app/` on an interactive Windows desktop. The test window has a painted two-color client area and deliberately uses a League-like title. The default test command does not inject input; `LOLAQ_TEST_INPUT=1` opts into one click per monitor, on the test process's own window only.
+Run from the repository root on an interactive Windows desktop. The test window has a painted two-color client area and deliberately uses a League-like title. The default test command does not inject input; `LOLAQ_TEST_INPUT=1` opts into one click per monitor, on the test process's own window only.
 
 ```powershell
 cargo test --locked --target x86_64-pc-windows-msvc controlled_windows_desktop -- --ignored --nocapture
@@ -88,7 +84,7 @@ cargo test --locked --target x86_64-pc-windows-msvc controlled_windows_desktop -
 Remove-Item Env:LOLAQ_TEST_INPUT
 ```
 
-On the baseline host, the controlled window captured correctly at `(90, 90)` and `(-1830, 90)` on the primary and left-hand secondary monitors. At 96 DPI (100%) both received down/up at the expected client pixel `(123, 53)`. A covered, moved, minimized, hidden or closed target was rejected. Pure coordinate tests cover 96/120/144 DPI (100%/125%/150%) and screen edges; both physical monitors were at 100%, so repeat the interactive test at actual 125% and 150% when available. The app manifest was extracted from the release PE with `mt.exe` and declares `PerMonitorV2`. Live League client pixels and acceptance remain to be validated after engine integration.
+On the baseline host, the controlled window captured correctly at `(90, 90)` and `(-1830, 90)` on the primary and left-hand secondary monitors. At 96 DPI (100%) both received down/up at the expected client pixel `(123, 53)`. A covered, moved, minimized, hidden or closed target was rejected. Pure coordinate tests cover 96/120/144 DPI (100%/125%/150%) and screen edges; both physical monitors were at 100%. The app manifest was extracted from the release PE with `mt.exe` and declares `PerMonitorV2`. See the live results below for real-client coverage.
 
 ## Session worker
 
@@ -98,9 +94,9 @@ A visible prompt must be detected again in a fresh capture of the same client ge
 
 Engine tests use a fake desktop and clock. The calibration persistence test uses a synthetic frame and a temporary profile. These automated tests do not open or interact with the League client.
 
-## Desktop preview
+## Desktop application
 
-Use a separate profile while the Python app and Rust preview coexist. Do not activate both at once. Run from `rust-app/`:
+Use a separate profile when comparing versions. Do not activate both at once. Run from the repository root:
 
 ```powershell
 cargo build --release --locked --target x86_64-pc-windows-msvc
@@ -135,14 +131,14 @@ On Windows 11 Pro build 26300 at 100% DPI, the default probe selected OpenGL. Wi
 
 ## Windows release build and validation
 
-Build from `rust-app/` with the Windows SDK and MSVC toolchain installed. The release binary is a Windows GUI executable, embeds the PE icon and Per-Monitor V2 manifest, and reads its product and file versions from the repository's `version.txt`. Cargo links the MSVC CRT statically for the Windows x64 target.
+Build from the repository root with the Windows SDK and MSVC toolchain installed. The release binary is a Windows GUI executable, embeds the PE icon and Per-Monitor V2 manifest, and reads its product and file versions from the repository's `version.txt`. Cargo links the MSVC CRT statically for the Windows x64 target.
 
 ```powershell
 cargo build --release --locked --target x86_64-pc-windows-msvc
 ./stage-artifact.ps1
 ```
 
-The staging script copies `LoLAutoQueue.exe` and the attribution files to `target/windows-x64/`, which Rust CI uploads as a build artifact. Production release workflows still package Python.
+The staging script copies `LoLAutoQueue.exe` and the attribution files to `target/windows-x64/`, which CI uploads as a build artifact. Release workflows publish the executable and a separate attribution archive.
 
 ### Local package results
 
@@ -174,6 +170,5 @@ On the baseline Windows host, the two detector implementations processed the sam
 This compares the isolated matching logic only. The Python script reproduces the matching operations from `src/bot.py` without importing it, creating a bot, capturing the desktop or sending input. The Rust benchmark calls `Detector` directly. Neither includes UI, capture, process startup or an actual League client; the result must not be presented as full application search CPU.
 
 ```powershell
-python -B rust-app/fixtures/vision/search_cpu.py
-cargo test --release --locked --offline --manifest-path rust-app/Cargo.toml --target x86_64-pc-windows-msvc --test vision synthetic_search_cpu -- --ignored --nocapture
+cargo test --release --locked --offline --target x86_64-pc-windows-msvc --test vision synthetic_search_cpu -- --ignored --nocapture
 ```

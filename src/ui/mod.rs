@@ -544,7 +544,7 @@ impl Resident for App {
 fn app_icon() -> &'static RgbaImage {
     static ICON: OnceLock<RgbaImage> = OnceLock::new();
     ICON.get_or_init(|| {
-        image::load_from_memory(include_bytes!("../../../assets/icons/app_icon.png"))
+        image::load_from_memory(include_bytes!("../../assets/icons/app_icon.png"))
             .expect("the embedded app icon is a PNG")
             .into_rgba8()
     })

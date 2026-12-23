@@ -1,142 +1,50 @@
 <p align="center">🌐 <a href="README.md"><strong>Read in English</strong></a></p>
 
-<p align="center">
-  <img src="assets/templates/logo.png" alt="LoL Auto Queue" width="160" />
-</p>
+<p align="center"><img src="assets/templates/logo.png" alt="LoL Auto Queue" width="160" /></p>
 
-<h1 align="center">LoL Auto Queue</h1>
+# LoL Auto Queue
 
-<p align="center">
-  Acepta partidas de League of Legends automáticamente.
-</p>
+Aplicación de escritorio para Windows que detecta y acepta el aviso de partida de League of Legends cuando activas el bot expresamente.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.12-blue?logo=python&logoColor=white" alt="Python 3.12" />
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white" alt="Windows" />
-  <img src="https://img.shields.io/badge/UI-Tkinter-green" alt="Tkinter" />
-  <img src="https://img.shields.io/badge/Visi%C3%B3n-OpenCV-red?logo=opencv" alt="OpenCV" />
-</p>
+> **Uso responsable:** úsala solo para ausencias cortas y permanece disponible para jugar cuando empiece la partida. Automatizar clientes de juegos puede entrar en conflicto con los términos de Riot Games. Úsala bajo tu responsabilidad.
 
----
+## Instalación y requisitos
 
-## ¿Qué es?
+Descarga `LoLAutoQueue.exe` desde una release del proyecto y ejecútalo en Windows 10 u 11 de 64 bits. No necesita Python, OpenCV ni WebView. Windows 10 y una instalación limpia de Windows aún no se han probado. El bot siempre inicia desactivado.
 
-**LoL Auto Queue** es una aplicación de escritorio para Windows que vigila tu pantalla y **acepta sola la partida** cuando aparece el popup de *"Partida encontrada"* del cliente de League of Legends. Ideal para esos momentos en los que estás en cola y te alejas del PC unos minutos.
-
-Detecta el botón **¡ACEPTAR!** por reconocimiento de imagen (OpenCV Template Matching, con respaldo por detección de color) y hace clic por ti con un pequeño retardo aleatorio para un comportamiento más natural.
-
-> ### ⚠️ Uso responsable
->
-> **Esta app solo está pensada para ausencias cortas** (ir al baño, ir a la cocina por algo de comer, etc.).
->
-> **No la uses para ausentarte mucho tiempo ni para abandonar colas: si la activas debes estar listo para jugar** cuando empiece la partida.
-
-## Características
-
-- ✅ **Auto-aceptación** del popup de partida encontrada.
-- 🎯 **Detección triple-escala**: Template Matching en grises (0.85/1.0/1.18×) + respaldo por color cyan, con conciencia DPI.
-- ⏱️ **Delay configurable** (0.1 – 3.0 s) con variación aleatoria anti-detección.
-- 🎚️ **Umbral de detección ajustable** (50 – 99 %).
-- 🔒 **Auto-desactivación** tras aceptar, o modo continuo por si alguien cancela la cola.
-- 📸 **Calibración**: captura tu propio template si cambias de resolución.
-- 🖥️ **Ventana única frameless** (sin bordes de Windows), arrastrable, con páginas de inicio/ajustes/estadísticas y soporte de teclado.
-- 🔔 **Bandeja del sistema**: icono con punto verde de estado, menú (activar/desactivar, configuraciones, cerrar) y clic para mostrar la ventana.
-- 📊 **Estadísticas** por día, semana, mes y año con navegación por periodos: partidas, activaciones, tiempo activo y promedios.
-- 💾 **Persistencia**: ajustes, estadísticas y posición de la ventana se guardan entre sesiones (`config.json`, `stats.json`).
-- 📝 **Registro colapsable** de eventos en la ventana principal.
-- 🛡️ **Instancia única**: no se abre dos veces; reabrirla muestra la ventana existente.
-
-## Instalación
-
-Requisitos: **Windows 10/11** con **Python 3.12**.
-
-```bat
-pip install -r requirements.txt
-```
-
-O simplemente haz doble clic en `LoLAutoQueue.bat`.
-
-Para generar el `.exe` portable (en `.venv` aislado):
-
-```bat
-build.bat
-```
+El cliente de League debe estar visible en un solo monitor. La captura del escritorio no puede ver a través de ventanas superpuestas ni recuperar un cliente minimizado, oculto, recortado o fuera de pantalla. No ejecutes otro bot de autoaceptación simultáneamente.
 
 ## Uso
 
-1. Abre la app y pulsa **ACTIVAR BOT** (clic o `Enter`/`Espacio` con el botón enfocado).
-2. Entra en cola en League of Legends.
-3. Cuando aparezca la partida, el bot la acepta solo. 🎮
-4. (Opcional) Abre la **página de ajustes** para calibrar el template con **Capturar Nuevo Template** teniendo el popup visible (te da 3 segundos).
+1. Abre la aplicación y activa el bot.
+2. Entra en cola en League of Legends y deja el cliente visible.
+3. La aplicación detecta el aviso y envía el clic de aceptación. No puede garantizar que el servidor haya aceptado la partida.
+4. Si necesitas ajustar la detección, abre Ajustes e inicia la calibración cuando el aviso esté disponible; la captura se realiza tras una cuenta atrás de tres segundos.
 
-> ⚠️ Úsalo bajo tu responsabilidad. La automatización de clientes de juego puede ir en contra de los términos de servicio de Riot Games.
+Inicio muestra el estado y un registro desplegable. En Ajustes puedes configurar el retardo de 0,1 a 3 segundos, el umbral de detección del 50 al 99 %, el autoapagado o modo continuo, la calibración, el idioma y el cierre a la bandeja. El menú del área de notificación permite mostrar la ventana, cambiar el estado del bot, abrir Ajustes o salir. Una segunda apertura restaura la instancia existente. Llevar el puntero a la esquina del monitor principal detiene el bot.
 
-## Configuración
+La plantilla de fábrica en inglés es sintética y no se ha validado con un cliente real en inglés. Consulta los resultados y otras limitaciones en [desarrollo y validación](RUST_DEVELOPMENT.md).
 
-Los ajustes se guardan automáticamente en `config.json`:
+## Datos y migración
 
-| Clave             | Descripción                              | Defecto |
-|-------------------|------------------------------------------|---------|
-| `delay`           | Segundos antes de hacer clic             | `0.5`   |
-| `threshold`       | Confianza mínima de detección (0–1)      | `0.8`   |
-| `auto_deactivate` | Apagarse tras aceptar una partida        | `true`  |
-| `close_to_tray`   | La ✕ minimiza a bandeja en vez de salir  | `true`  |
-| `log_visible`     | Mostrar el registro al arrancar          | `true`  |
-| `lang`            | Idioma de la interfaz (`en`/`es`, reinicia) | `"en"` |
-| `pos`             | Última posición `[x, y]` (se guarda sola)| `null`  |
+Los ajustes y la plantilla calibrada se guardan en `Documents/LoL Auto Queue` dentro de tu perfil de usuario; si no está disponible, se usa el directorio del ejecutable. Los ajustes de Python y las plantillas antiguas se migran sin sobrescribir archivos de destino existentes. Un archivo de ajustes dañado no se sobrescribe silenciosamente. `stats.json` y su historial no se leen, modifican ni eliminan; esta versión no tiene pantalla de estadísticas.
 
-## Estructura del proyecto
-
-```
-auto-queue/
-├── src/                 # Código Python (main, bot, stores, tray, icons, paths)
-├── assets/              # Recursos empaquetados en el .exe
-│   ├── icons/           # app_icon.ico/.png
-│   ├── fonts/           # fa-solid-900.ttf (Font Awesome, CC BY 4.0)
-│   └── templates/       # logo.png, accept_btn.png (botón ¡ACEPTAR!)
-├── scripts/             # build.bat, LoLAutoQueue.spec
-├── LoLAutoQueue.bat   # Lanzador con doble clic
-├── tests/               # pytest: stores, bot y loop (sin display)
-├── requirements.txt     # Dependencias pineadas
-├── requirements-dev.txt # Dependencias dev (ruff, pytest, pyinstaller)
-├── config.json          # Ajustes (se genera solo, ignorado por git)
-└── stats.json           # Estadísticas (se genera solo, ignorado por git)
-```
-
-## Tecnologías
-
-- **Tkinter** — interfaz gráfica frameless
-- **OpenCV + NumPy** — Template Matching y detección por color
-- **PyAutoGUI + Pillow** — captura de pantalla y clic
-- **pystray** — icono de bandeja del sistema
-- **Font Awesome Free** — iconos de la interfaz ([CC BY 4.0](https://fontawesome.com/license/free))
+Para volver a Python, cierra la aplicación Rust, restaura un `LoLAutoQueue.exe` de Python descargado anteriormente y ejecútalo. Haz antes una copia de seguridad del perfil y no ejecutes ambas versiones a la vez. El código Python sigue disponible en el historial de Git.
 
 ## Desarrollo
 
-```bat
-pip install -r requirements-dev.txt
-python -m ruff check .
-python -m pytest tests -q
+Instala Rust estable con MSVC, el SDK de Windows y las herramientas de compilación de Visual C++; después ejecuta desde la raíz del repositorio:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+cargo test --locked --target x86_64-pc-windows-msvc
+cargo build --release --locked --target x86_64-pc-windows-msvc
+./stage-artifact.ps1
 ```
 
-El CI ejecuta lint + tests en cada push/PR a `main`/`dev`.
-
-### Vista previa de escritorio en Rust
-
-La versión Rust de `dev` incluye Inicio, Ajustes, interfaz en español e inglés e icono en el área de notificación de Windows. El bot inicia desactivado. Mientras convivan ambas versiones, usa un perfil separado para la vista previa y activa solo un bot a la vez. Consulta [Desarrollo en Rust](rust-app/README.md) para compilar y probar.
-
-Al calibrar, la aplicación se minimiza para no tapar el cliente de League. Si falla la calibración, el registro distingue entre problemas al capturar el cliente, el botón de aceptar no detectado y errores al preparar o guardar la plantilla.
-La vista previa de Rust incluye plantillas para el botón en español y en inglés; la apariencia en inglés aún necesita validación con el cliente real.
-Al activar el bot, la ventana también se minimiza. Si no se puede capturar el cliente, el registro lo indica y avisa cuando vuelve a estar disponible.
+El ejecutable y las atribuciones se preparan en `target/windows-x64/`. Los workflows de release publican `LoLAutoQueue.exe` y un archivo separado con los avisos de licencia. `version.txt` proporciona la versión del ejecutable. Consulta [desarrollo y validación](RUST_DEVELOPMENT.md) para los fixtures, las pruebas de escritorio y las mediciones históricas.
 
 ## Licencia
 
-GPL-3.0 — ver [LICENSE](LICENSE).
-
----
-
-<p align="center">
-  <img src="assets/icons/app_icon.png" alt="icono" width="48" />
-  <br />
-  Hecho para no perder ni una cola. 🎮
-</p>
+GPL-3.0; consulta [LICENSE](LICENSE) y [NOTICE.md](NOTICE.md). League of Legends y Riot Games son marcas de sus respectivos propietarios. Este proyecto es independiente.

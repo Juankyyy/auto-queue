@@ -23,20 +23,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
+      - name: Build Rust executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
 
-      - name: Install dependencies
+      - name: Stage executable and attribution
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller
-
-      - name: Build EXE with PyInstaller
-        run: pyinstaller --noconfirm scripts/LoLAutoQueue.spec
+          ./stage-artifact.ps1
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/windows-x64/LoLAutoQueue.exe dist/LoLAutoQueue.exe
+          Compress-Archive -Path target/windows-x64/LICENSE, target/windows-x64/NOTICE.md, target/windows-x64/Cargo.lock, target/windows-x64/licenses -DestinationPath dist/LoLAutoQueue-licenses.zip
 
       - name: Check output
         shell: pwsh
@@ -51,7 +47,9 @@ jobs:
       - name: Create GitHub Release with EXE
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/LoLAutoQueue.exe
+          files: |
+            dist/LoLAutoQueue.exe
+            dist/LoLAutoQueue-licenses.zip
           name: LoL Auto Queue ${{ github.ref_name }}
           body_path: RELEASE_NOTES.md
           draft: false

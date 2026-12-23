@@ -25,7 +25,7 @@ try {
     $dependencyLicenses = Join-Path $licenses 'dependencies'
     New-Item -ItemType Directory -Path $fontLicenses, $dependencyLicenses -Force | Out-Null
 
-    Copy-Item "target/$target/release/LoLAutoQueue.exe", '../LICENSE', 'NOTICE.md', 'Cargo.lock' $stage
+    Copy-Item "target/$target/release/LoLAutoQueue.exe", 'LICENSE', 'NOTICE.md', 'Cargo.lock' $stage
 
     function Get-PackageDirectory([string] $Name) {
         $package = @($packages | Where-Object name -eq $Name)

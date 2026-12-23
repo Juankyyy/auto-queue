@@ -199,7 +199,7 @@ impl eframe::App for Window {
 }
 
 fn icon(size: usize) -> Vec<u8> {
-    let original = image::load_from_memory(include_bytes!("../../../assets/icons/app_icon.png"))
+    let original = image::load_from_memory(include_bytes!("../../assets/icons/app_icon.png"))
         .expect("the embedded app icon is a PNG");
     original
         .resize_exact(
