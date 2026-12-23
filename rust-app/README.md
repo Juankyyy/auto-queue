@@ -28,7 +28,7 @@ Python CI still runs `py -3.12 -m ruff check .` and `py -3.12 -m pytest tests -q
 
 ## Synthetic vision corpus
 
-`fixtures/vision/cases.json` records expected centers (or absence), per-axis tolerance and the expected bounded calibration crop `[left, top, right, bottom]`. Every PNG is synthetic, built over a procedural background with either the shared factory button or procedural cyan shapes. There are no live captures. `corrupt.png` is deliberately invalid; `missing.png` does not exist. A filled cyan rectangle is a known Python false positive and an intentional Rust negative. Real prompts at different client sizes, DPI levels and languages remain to be collected. Generate again with `--regenerate` (only when changing the fixture recipes); run the reference from the repo root:
+`fixtures/vision/cases.json` records expected centers (or absence), per-axis tolerance and the expected bounded calibration crop `[left, top, right, bottom]`. Its cases use synthetic frames built over a procedural background with either the shared factory button or procedural cyan shapes. The separate calibration fixtures described below include an anonymized real Spanish crop and a synthetic English variant. `corrupt.png` is deliberately invalid; `missing.png` does not exist. A filled cyan rectangle is a known Python false positive and an intentional Rust negative. Real prompts at different client sizes, DPI levels and languages remain to be collected. Generate again with `--regenerate` (only when changing the fixture recipes); run the reference from the repo root:
 
 ```powershell
 py -3.12 rust-app/fixtures/vision/reference.py
@@ -62,6 +62,10 @@ Same host as above, OpenCV 5.0.0 with one thread and OpenCL off versus Rust rele
 | factory_cyan | (640, 345) → (640, 345) | — | 2.37 / 0.75 |
 
 `vision::Detector` uses grayscale zero-mean normalized correlation, with FFTs for the cross product and integral images for local variance. It checks the selected score directly in pixel space and keeps the same default threshold as Python. Correlation is undefined for a constant patch, so Rust skips it; a valid template scoring low does not trigger cyan fallback. When no template can be used, the cyan candidate must resemble a thin rim with a contrasting blue or cyan edge linking both ends. The solid fill, open rim and detached edge cases are rejected. The benchmark verifies detector cost on synthetic frames; it does not measure real client capture or end-to-end latency. PNG decoding is provided by `image` with PNG enabled, and `realfft`/`rustfft` handle the transforms; no OpenCV runtime is needed.
+
+`real_calibration_es.png` is an anonymized crop of a user-provided Spanish match prompt; `synthetic_calibration_en.png` and the bundled English template were made by replacing its button text, not captured from an English client. Tests cover calibration, factory matching and negative fixtures with both bundled appearances. On the same host, matching both factory templates at 1920×1080 took 132.34 ms cold and 80.28 ms median over five warm calls. A real English client remains unverified.
+
+With a calibrated template plus both factory templates (nine scaled variants), the release benchmark measured 179.08 ms cold / 126.01 ms median at 1920×1080, with 164.1 MiB working set. This measures the detector process, not total app consumption.
 
 ## Rust profile storage
 
@@ -128,3 +132,46 @@ Launching with `--software-only` asks OpenGL for a nonaccelerated configuration 
 The Windows app and probe lock FastFrame to `v0.20.0` and use the published egui and eframe `0.38.1`, winit `0.30.13`, tray-icon `0.27.0`, and wgpu `30.0.2`. The local toolchain is Rust `1.99.1` MSVC x64. No fork is used.
 
 On Windows 11 Pro build 26300 at 100% DPI, the default probe selected OpenGL. With `--software-only`, FastFrame fell back to DX12 and selected Microsoft Basic Render Driver (WARP, `10.0.26100.10248`). Separate desktop smoke runs verified a second launch with the window visible, minimized, and hidden; three window recreations; keyboard exit with OpenGL; and exit through the native tray menu while hidden with WARP. The smoke runs drove the probe's native window and tray messages. Windows 10 and a clean Windows installation have not been verified.
+
+## Windows release build and validation
+
+Build from `rust-app/` with the Windows SDK and MSVC toolchain installed. The release binary is a Windows GUI executable, embeds the PE icon and Per-Monitor V2 manifest, and reads its product and file versions from the repository's `version.txt`. Cargo links the MSVC CRT statically for the Windows x64 target.
+
+```powershell
+cargo build --release --locked --target x86_64-pc-windows-msvc
+./stage-artifact.ps1
+```
+
+The staging script copies `LoLAutoQueue.exe` and the attribution files to `target/windows-x64/`, which Rust CI uploads as a build artifact. Production release workflows still package Python.
+
+### Local package results
+
+- `LoLAutoQueue.exe`: **18,777,088 bytes**, compared with **75,586,515 bytes** for the existing Python EXE of the same version (`0.2.0`), about 75% smaller. The PE is x64 GUI and contains both the icon and DPI manifest; its direct imports are Windows components (no Python, OpenCV, WebView, or standalone MSVC CRT).
+- Baseline host, Windows 11 26300, 96 DPI, three interleaved runs with fresh profiles and both bots inactive: median **2,516 ms Python / 281 ms Rust** from launch to a visible window responsive to `WM_NULL`. After two seconds the median process-tree working sets were **74.9 / 78.9 MiB**, and private committed memory was **396.7 / 73.2 MiB**. Rust used about 4 MiB more resident memory while committing much less private memory. Median CPU over twenty seconds was **0.00% for both** visible and in the tray, measured as a percentage of one core. Individual runs had small nonzero samples, so the median is not a claim of zero idle CPU.
+- The release detector maintained all expected corpus results. The medians for the three positive input sizes were **6.71 ms**, **25.04 ms**, and **61.66 ms** respectively, below the corresponding Python detector medians above. These are detector-only measurements.
+
+Live result and unverified scenarios:
+
+- The user confirmed on the actual Spanish League client that calibration saved the template, the bot sent the accept click, the client accepted the match without manual input, and the bot auto-deactivated. This is one successful live scenario; exact end-to-end latency was not measured.
+- At the owner's request, no further checks will be made for full-application search CPU, continuous mode, or a real English prompt. Full-application search CPU and these real-client scenarios remain unverified.
+- Secondary-monitor scenarios at available scales, a covered or minimized client, and deactivation during the delay remain unverified on the real client. Deterministic tests cover related cancellation, occlusion and cooldown behavior but do not substitute for live verification.
+- Windows 10 was not tested. The owner also chose not to perform the clean-Windows or VM test, so portability and WARP operation in that environment remain unverified.
+
+The detector fixture tests and local software-rendering probe do not replace those checks.
+
+### Controlled detector CPU comparison
+
+On the baseline Windows host, the two detector implementations processed the same 1280×720 image formed by tiling the synthetic negative fixture. Each scan used a threshold of 0.80, followed by a 500 ms wait; each configuration ran three ten-second samples after warmup. OpenCV used one thread and OpenCL was disabled. Process CPU time divided by elapsed wall time, expressed as a percentage of one core, was:
+
+| Configuration | Median CPU | Scans per sample |
+| --- | ---: | ---: |
+| Python matching logic, one Spanish template at three scales | 8.81% | 19 |
+| Rust, Spanish and synthetic English factory templates | 5.73% | 19 |
+| Rust, calibrated template plus both factory templates | 8.15% | 19 |
+
+This compares the isolated matching logic only. The Python script reproduces the matching operations from `src/bot.py` without importing it, creating a bot, capturing the desktop or sending input. The Rust benchmark calls `Detector` directly. Neither includes UI, capture, process startup or an actual League client; the result must not be presented as full application search CPU.
+
+```powershell
+python -B rust-app/fixtures/vision/search_cpu.py
+cargo test --release --locked --offline --manifest-path rust-app/Cargo.toml --target x86_64-pc-windows-msvc --test vision synthetic_search_cpu -- --ignored --nocapture
+```

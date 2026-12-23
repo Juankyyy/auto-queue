@@ -46,10 +46,22 @@ pub enum Event {
     ClickSent,
     ClickSkipped,
     EmergencyStop,
+    ClientUnavailable,
+    ClientAvailable,
+    WaitingForPrompt,
     CalibrationSaved,
-    CalibrationFailed,
+    CalibrationFailed(CalibrationFailure),
     Diagnostic(String),
     WorkerStopped,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CalibrationFailure {
+    ClientUnavailable,
+    ButtonNotFound,
+    Capture(String),
+    Template(String),
+    Safety(String),
 }
 
 /// Dropping the session stops and joins its worker. The wake callback should
@@ -211,7 +223,7 @@ trait Backend {
     fn observe(&mut self, threshold: f32) -> Result<Observation<Self::Target>, String>;
     fn same_target(&self, old: Self::Target, new: Self::Target) -> bool;
     fn click(&mut self, target: Self::Target, center: [u32; 2]) -> Result<Click, String>;
-    fn prepare_calibration(&mut self) -> Result<Option<Self::Calibration>, String>;
+    fn prepare_calibration(&mut self) -> Result<Self::Calibration, CalibrationFailure>;
     fn publish_calibration(&mut self, calibration: Self::Calibration) -> Result<(), String>;
 }
 
@@ -245,6 +257,8 @@ struct Engine<B: Backend> {
     // Only a usable frame without the prompt clears a previously attempted click.
     attempted_threshold: Option<f32>,
     last_diagnostic: Option<Instant>,
+    client_unavailable: bool,
+    reported_waiting: bool,
 }
 
 impl<B: Backend> Engine<B> {
@@ -257,6 +271,8 @@ impl<B: Backend> Engine<B> {
             epoch: 0,
             attempted_threshold: None,
             last_diagnostic: None,
+            client_unavailable: false,
+            reported_waiting: false,
         }
     }
 
@@ -275,6 +291,8 @@ impl<B: Backend> Engine<B> {
         match command {
             Command::Activate if matches!(self.phase, Phase::Inactive) => {
                 self.check_at = Some(now);
+                self.client_unavailable = false;
+                self.reported_waiting = false;
                 self.transition(Phase::Searching, emit);
             }
             Command::Deactivate => self.transition(Phase::Inactive, emit),
@@ -311,12 +329,12 @@ impl<B: Backend> Engine<B> {
                 return;
             }
             Err(error) => {
-                self.diagnose(error, now, emit);
+                self.diagnose(error.clone(), now, emit);
                 match self.phase {
                     Phase::Waiting { .. } => self.skip(emit),
                     Phase::Calibrating(_) => {
                         self.transition(Phase::Inactive, emit);
-                        emit(Event::CalibrationFailed);
+                        emit(Event::CalibrationFailed(CalibrationFailure::Safety(error)));
                     }
                     Phase::Cooldown(until) if now >= until => {
                         self.transition(Phase::Searching, emit)
@@ -351,8 +369,26 @@ impl<B: Backend> Engine<B> {
         let used_threshold = self
             .attempted_threshold
             .map_or(threshold, |old| threshold.min(old));
-        match self.backend.observe(used_threshold) {
-            Ok(Observation::Clear) => self.attempted_threshold = None,
+        let observation = self.backend.observe(used_threshold);
+        match &observation {
+            Ok(Observation::Unavailable) if !self.client_unavailable => {
+                self.client_unavailable = true;
+                emit(Event::ClientUnavailable);
+            }
+            Ok(Observation::Clear | Observation::Prompt { .. }) if self.client_unavailable => {
+                self.client_unavailable = false;
+                emit(Event::ClientAvailable);
+            }
+            _ => {}
+        }
+        match observation {
+            Ok(Observation::Clear) => {
+                self.attempted_threshold = None;
+                if !self.reported_waiting {
+                    self.reported_waiting = true;
+                    emit(Event::WaitingForPrompt);
+                }
+            }
             Ok(Observation::Prompt { target, .. }) if self.attempted_threshold.is_none() => {
                 let until = clock() + Duration::from_secs_f64(self.settings.delay);
                 self.transition(Phase::Waiting { target, until }, emit);
@@ -426,21 +462,17 @@ impl<B: Backend> Engine<B> {
                 return;
             }
             match prepared {
-                Ok(Some(calibration)) => {
-                    self.backend.publish_calibration(calibration).map(|()| true)
-                }
-                Ok(None) => Ok(false),
+                Ok(calibration) => self
+                    .backend
+                    .publish_calibration(calibration)
+                    .map_err(CalibrationFailure::Template),
                 Err(error) => Err(error),
             }
         };
         self.transition(Phase::Inactive, emit);
         match result {
-            Ok(true) => emit(Event::CalibrationSaved),
-            Ok(false) => emit(Event::CalibrationFailed),
-            Err(error) => {
-                emit(Event::Diagnostic(error));
-                emit(Event::CalibrationFailed);
-            }
+            Ok(()) => emit(Event::CalibrationSaved),
+            Err(error) => emit(Event::CalibrationFailed(error)),
         }
     }
 

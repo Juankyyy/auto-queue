@@ -100,7 +100,7 @@ impl Window {
     fn home(&mut self, ui: &mut egui::Ui) {
         let text = self.app.text();
         let state = self.app.state;
-        let active = state != State::Inactive;
+        let active = state != State::Inactive || self.app.activation.pending();
         egui::Frame::new()
             .fill(CARD)
             .corner_radius(10)
@@ -108,11 +108,13 @@ impl Window {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    ui.heading(egui::RichText::new(text.state(state)).color(if active {
-                        CYAN
-                    } else {
-                        GOLD
-                    }));
+                    ui.heading(
+                        egui::RichText::new(self.app.state_label()).color(if active {
+                            CYAN
+                        } else {
+                            GOLD
+                        }),
+                    );
                     if let State::Calibrating { ends_at } = state {
                         let left = ends_at.saturating_duration_since(Instant::now());
                         ui.label(format!("{} s", left.as_secs_f32().ceil()));
@@ -123,6 +125,9 @@ impl Window {
                     ui.add_space(12.0);
                     ui.add_enabled_ui(self.app.session.is_some(), |ui| {
                         let label = match state {
+                            State::Inactive if active => {
+                                text.get("Cancel start", "Cancelar activación")
+                            }
                             State::Inactive => text.get("Start bot", "Activar bot"),
                             State::Calibrating { .. } => {
                                 text.get("Cancel calibration", "Cancelar calibración")
@@ -130,18 +135,19 @@ impl Window {
                             _ => text.get("Stop bot", "Detener bot"),
                         };
                         if ui.add(Button::primary(label)).clicked() {
-                            self.app.command(if active {
-                                Command::Deactivate
+                            if !active {
+                                self.app.request_activation();
+                                ui.ctx().request_repaint();
                             } else {
-                                Command::Activate
-                            });
+                                self.app.command(Command::Deactivate);
+                            }
                         }
                     });
                 });
             });
         ui.label(text.get(
-            "Keep the League client visible. Move the cursor to a corner of the primary monitor for an emergency stop.",
-            "Mantén visible el cliente de League. Mueve el cursor a una esquina del monitor principal para detener el bot.",
+            "The app minimizes on start. Keep the League client visible and unobstructed. Move the cursor to a primary-monitor corner for an emergency stop.",
+            "La aplicación se minimiza al activar el bot. Mantén visible y sin cubrir el cliente de League. Mueve el cursor a una esquina del monitor principal para detener el bot.",
         ));
         ui.checkbox(
             &mut self.app.settings.log_visible,
@@ -200,8 +206,8 @@ impl Window {
         ui.separator();
         ui.heading(text.get("Recognition template", "Plantilla de reconocimiento"));
         ui.label(text.get(
-            "After starting calibration, you have three seconds to show the match prompt.",
-            "Al iniciar la calibración, tienes tres segundos para mostrar el aviso de partida.",
+            "The app will minimize. You have three seconds to show the match prompt unobstructed.",
+            "La aplicación se minimizará. Tienes tres segundos para mostrar el aviso de partida sin cubrir.",
         ));
         ui.add_enabled_ui(
             self.app.session.is_some() && self.app.state == State::Inactive,
@@ -210,6 +216,8 @@ impl Window {
                     .add(Button::new(text.get("Calibrate", "Calibrar")))
                     .clicked()
                 {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     self.app.command(Command::Calibrate);
                     self.app.page = Page::Home;
                 }
@@ -225,6 +233,7 @@ impl Window {
             "Use responsibly and follow Riot's terms.",
             "Usa la aplicación de forma responsable y respeta los términos de Riot.",
         ));
+        ui.small(concat!("v", env!("LOLAQ_VERSION")));
     }
 }
 
@@ -248,8 +257,25 @@ impl eframe::App for Window {
             };
             self.app.flush_settings();
         } else if std::mem::take(&mut self.app.show) {
+            self.app.activation.cancel_waiting();
+            self.app.update_tray();
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            if self.app.activation.pending() {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        } else if self.app.activation.pending() {
+            let minimized = frame
+                .winit_window()
+                .and_then(|window| window.is_minimized())
+                == Some(true);
+            self.app.complete_activation(minimized);
+            if self.app.activation.pending() {
+                if self.app.activation.waiting() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
         }
     }
 

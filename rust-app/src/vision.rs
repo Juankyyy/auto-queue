@@ -217,6 +217,11 @@ impl Template {
             .collect();
         Ok((!kernels.is_empty()).then_some(Self { kernels }))
     }
+
+    /// Match another validated appearance at the same configured threshold.
+    pub fn add_alternative(&mut self, other: Self) {
+        self.kernels.extend(other.kernels);
+    }
 }
 
 #[derive(Default)]

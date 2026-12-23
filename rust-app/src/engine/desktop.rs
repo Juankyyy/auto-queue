@@ -4,7 +4,29 @@ use crate::{
     vision::{Detector, RgbImage, Template, calibration_crop, detect_cyan},
 };
 
-use super::{Backend, Click, Observation};
+use super::{Backend, CalibrationFailure, Click, Observation};
+
+const FACTORY_SPANISH: &[u8] = include_bytes!("../../../assets/templates/accept_btn.png");
+const FACTORY_ENGLISH: &[u8] = include_bytes!("../../../assets/templates/accept_btn_en.png");
+
+fn add_factory_appearances(
+    mut template: Template,
+    include_spanish: bool,
+) -> Result<Template, String> {
+    for png in [
+        include_spanish.then_some(FACTORY_SPANISH),
+        Some(FACTORY_ENGLISH),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let alternative = Template::from_png(png)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "A bundled match template is unusable.".to_owned())?;
+        template.add_alternative(alternative);
+    }
+    Ok(template)
+}
 
 pub(super) struct WindowsBackend {
     desktop: Desktop,
@@ -22,7 +44,13 @@ impl WindowsBackend {
         let template = store
             .template_png()
             .map_err(|error| error.to_string())
-            .and_then(|png| Template::from_png(&png).map_err(|error| error.to_string()));
+            .and_then(|png| {
+                let is_override = matches!(png, std::borrow::Cow::Owned(_));
+                Template::from_png(&png)
+                    .map_err(|error| error.to_string())?
+                    .map(|template| add_factory_appearances(template, is_override))
+                    .transpose()
+            });
         let (template, diagnostic) = match template {
             Ok(Some(template)) => (Some(template), None),
             Ok(None) => (None, Some("The match template is unusable.".into())),
@@ -46,6 +74,7 @@ impl WindowsBackend {
         let template = Template::from_png(&png)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "The calibration crop is not a usable template.".to_owned())?;
+        let template = add_factory_appearances(template, true)?;
         let file = self
             .store
             .stage_template_png(&png)
@@ -92,16 +121,17 @@ impl Backend for WindowsBackend {
         }
     }
 
-    fn prepare_calibration(&mut self) -> Result<Option<Self::Calibration>, String> {
+    fn prepare_calibration(&mut self) -> Result<Self::Calibration, CalibrationFailure> {
         let capture = self
             .desktop
             .capture_client()
-            .map_err(|error| error.to_string())?;
-        let crop = capture.and_then(|capture| {
-            let detection = detect_cyan(capture.frame)?;
-            calibration_crop(capture.frame, detection.center)
-        });
-        crop.map(|image| self.prepare_crop(image)).transpose()
+            .map_err(|error| CalibrationFailure::Capture(error.to_string()))?
+            .ok_or(CalibrationFailure::ClientUnavailable)?;
+        let detection = detect_cyan(capture.frame).ok_or(CalibrationFailure::ButtonNotFound)?;
+        let crop = calibration_crop(capture.frame, detection.center)
+            .ok_or(CalibrationFailure::ButtonNotFound)?;
+        self.prepare_crop(crop)
+            .map_err(CalibrationFailure::Template)
     }
 
     fn publish_calibration(

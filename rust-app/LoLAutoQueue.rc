@@ -1,0 +1,31 @@
+#include "version.h"
+
+1 ICON "../assets/icons/app_icon.ico"
+
+1 VERSIONINFO
+FILEVERSION APP_VERSION_NUM
+PRODUCTVERSION APP_VERSION_NUM
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x00
+FILEOS 0x00040004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "LoL Auto Queue\0"
+            VALUE "FileDescription", "LoL Auto Queue\0"
+            VALUE "FileVersion", APP_VERSION_TEXT "\0"
+            VALUE "InternalName", "LoLAutoQueue\0"
+            VALUE "OriginalFilename", "LoLAutoQueue.exe\0"
+            VALUE "ProductName", "LoL Auto Queue\0"
+            VALUE "ProductVersion", APP_VERSION_TEXT "\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

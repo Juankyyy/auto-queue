@@ -126,6 +126,10 @@ CI runs lint + tests on every push/PR to `main`/`dev`.
 
 The Rust port on `dev` has Home and Settings, an English/Spanish interface, and a Windows notification-area icon. It starts with the bot disabled. While both versions coexist, launch the preview with a separate profile and run only one bot at a time. See [Rust development](rust-app/README.md) for the build and test commands.
 
+Calibration minimizes the app so it does not cover the League client. If calibration fails, the event log distinguishes a client capture problem, an undetected accept button, and an error preparing or saving the template.
+The Rust preview includes Spanish and English button templates; the English appearance still needs validation against the real client.
+Starting the bot also minimizes its window. If the client cannot be captured, the event log reports this and reports when capture becomes available again.
+
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE).

@@ -3,9 +3,9 @@ name: Rust CI
 on:
   push:
     branches: [main, dev]
-    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/app_icon.png', '.github/workflows/rust-ci.yml']
+    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/**', 'version.txt', 'LICENSE', '.github/workflows/rust-ci.yml']
   pull_request:
-    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/app_icon.png', '.github/workflows/rust-ci.yml']
+    paths: ['rust-app/**', 'assets/templates/**', 'assets/icons/**', 'version.txt', 'LICENSE', '.github/workflows/rust-ci.yml']
 
 permissions:
   contents: read
@@ -28,3 +28,10 @@ jobs:
         run: cargo test --locked --target x86_64-pc-windows-msvc
       - name: Build
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Stage executable and attribution
+        run: ./stage-artifact.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoLAutoQueue-windows-x64
+          path: rust-app/target/windows-x64/
+          if-no-files-found: error

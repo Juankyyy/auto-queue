@@ -125,6 +125,10 @@ El CI ejecuta lint + tests en cada push/PR a `main`/`dev`.
 
 La versión Rust de `dev` incluye Inicio, Ajustes, interfaz en español e inglés e icono en el área de notificación de Windows. El bot inicia desactivado. Mientras convivan ambas versiones, usa un perfil separado para la vista previa y activa solo un bot a la vez. Consulta [Desarrollo en Rust](rust-app/README.md) para compilar y probar.
 
+Al calibrar, la aplicación se minimiza para no tapar el cliente de League. Si falla la calibración, el registro distingue entre problemas al capturar el cliente, el botón de aceptar no detectado y errores al preparar o guardar la plantilla.
+La vista previa de Rust incluye plantillas para el botón en español y en inglés; la apariencia en inglés aún necesita validación con el cliente real.
+Al activar el bot, la ventana también se minimiza. Si no se puede capturar el cliente, el registro lo indica y avisa cuando vuelve a estar disponible.
+
 ## Licencia
 
 GPL-3.0 — ver [LICENSE](LICENSE).

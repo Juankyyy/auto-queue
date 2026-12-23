@@ -9,11 +9,13 @@ struct Fake {
     click: Option<Click>,
     panic_on_click: bool,
     emergency: bool,
+    emergency_error: bool,
     cancel_on_observe: Option<Gate>,
     cancel_during_preparation: Option<Gate>,
     images: usize,
     saves: usize,
     save_fails: bool,
+    calibration_failure: Option<CalibrationFailure>,
 }
 
 impl Backend for Fake {
@@ -21,7 +23,11 @@ impl Backend for Fake {
     type Calibration = ();
 
     fn emergency_stop(&self) -> Result<bool, String> {
-        Ok(self.emergency)
+        if self.emergency_error {
+            Err("safety check failed".into())
+        } else {
+            Ok(self.emergency)
+        }
     }
 
     fn observe(&mut self, _threshold: f32) -> Result<Observation<Self::Target>, String> {
@@ -44,12 +50,15 @@ impl Backend for Fake {
         Ok(self.click.take().unwrap_or(Click::Sent))
     }
 
-    fn prepare_calibration(&mut self) -> Result<Option<Self::Calibration>, String> {
+    fn prepare_calibration(&mut self) -> Result<Self::Calibration, CalibrationFailure> {
         self.images += 1;
         if let Some(gate) = self.cancel_during_preparation.take() {
             *gate.lock().unwrap() += 1;
         }
-        Ok(Some(()))
+        if let Some(failure) = self.calibration_failure.take() {
+            return Err(failure);
+        }
+        Ok(())
     }
 
     fn publish_calibration(&mut self, (): Self::Calibration) -> Result<(), String> {
@@ -181,6 +190,132 @@ fn starts_inactive_and_clicks_only_a_fresh_snapshot_after_delay() {
 }
 
 #[test]
+fn unavailable_client_is_reported_once_and_recovery_is_reported() {
+    let mut h = Harness::new(
+        false,
+        [
+            Observation::Unavailable,
+            Observation::Unavailable,
+            Observation::Clear,
+            Observation::Unavailable,
+            prompt(1, 1),
+            prompt(1, 2),
+        ],
+    );
+    h.command(Command::Activate, 0);
+    h.run_through(500);
+    assert_eq!(
+        h.events
+            .borrow()
+            .iter()
+            .filter(|event| matches!(event, Event::ClientUnavailable))
+            .count(),
+        1
+    );
+    h.run_through(2500);
+    let events = h.events.borrow();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::ClientUnavailable))
+            .count(),
+        2
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::ClientAvailable))
+            .count(),
+        2
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::WaitingForPrompt))
+            .count(),
+        1
+    );
+    assert_eq!(h.engine.backend.clicks, [((1, 2), [2, 7])]);
+}
+
+#[test]
+fn expired_prompt_after_activation_never_sends_a_click() {
+    let mut h = Harness::new(false, [prompt(1, 1), Observation::Clear]);
+    h.command(Command::Activate, 0);
+    h.run_through(500);
+    assert!(h.engine.backend.clicks.is_empty());
+    assert!(
+        h.events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, Event::ClickSkipped))
+    );
+}
+
+#[test]
+fn activation_reports_an_unavailable_client_again_after_restart() {
+    let mut h = Harness::new(false, [Observation::Unavailable, Observation::Unavailable]);
+    h.command(Command::Activate, 0);
+    h.run_through(0);
+    h.command(Command::Deactivate, 1);
+    h.command(Command::Activate, 2);
+    h.run_through(2);
+    assert_eq!(
+        h.events
+            .borrow()
+            .iter()
+            .filter(|event| matches!(event, Event::ClientUnavailable))
+            .count(),
+        2
+    );
+    assert!(h.engine.backend.clicks.is_empty());
+}
+
+#[test]
+fn waiting_for_prompt_is_once_per_activation_and_only_after_a_clear_frame() {
+    let mut h = Harness::new(
+        false,
+        [
+            Observation::Clear,
+            Observation::Clear,
+            Observation::Clear,
+            Observation::Clear,
+        ],
+    );
+    h.command(Command::Activate, 0);
+    h.run_through(1000);
+    assert_eq!(
+        h.events
+            .borrow()
+            .iter()
+            .filter(|event| matches!(event, Event::WaitingForPrompt))
+            .count(),
+        1
+    );
+    h.command(Command::Deactivate, 1001);
+    h.command(Command::Activate, 1002);
+    h.run_through(1002);
+    assert_eq!(
+        h.events
+            .borrow()
+            .iter()
+            .filter(|event| matches!(event, Event::WaitingForPrompt))
+            .count(),
+        2
+    );
+    let mut prompt_first = Harness::new(false, [prompt(1, 1)]);
+    prompt_first.command(Command::Activate, 0);
+    prompt_first.run_through(0);
+    assert!(
+        !prompt_first
+            .events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, Event::WaitingForPrompt))
+    );
+}
+
+#[test]
 fn moved_missing_or_obscured_prompt_is_not_clicked() {
     for fresh in [prompt(2, 2), Observation::Clear, Observation::Unavailable] {
         let mut h = Harness::new(false, [prompt(1, 1), fresh]);
@@ -291,12 +426,10 @@ fn calibration_countdown_cancels_and_only_a_successful_save_is_reported() {
     h.command(Command::Calibrate, 3000);
     h.run_through(6000);
     assert_eq!(h.engine.backend.saves, 0);
-    assert!(
-        h.events
-            .borrow()
-            .iter()
-            .any(|event| matches!(event, Event::CalibrationFailed))
-    );
+    assert!(h.events.borrow().iter().any(|event| matches!(
+        event,
+        Event::CalibrationFailed(CalibrationFailure::Template(_))
+    )));
     h.engine.backend.save_fails = false;
     h.command(Command::Calibrate, 6000);
     h.run_through(9000);
@@ -308,6 +441,43 @@ fn calibration_countdown_cancels_and_only_a_successful_save_is_reported() {
             .any(|event| matches!(event, Event::CalibrationSaved))
     );
     assert!(h.engine.backend.clicks.is_empty());
+}
+
+#[test]
+fn calibration_reports_capture_and_detection_failures_without_saving() {
+    for failure in [
+        CalibrationFailure::ClientUnavailable,
+        CalibrationFailure::ButtonNotFound,
+        CalibrationFailure::Capture("capture error".into()),
+        CalibrationFailure::Template("template error".into()),
+    ] {
+        let mut h = Harness::new(false, []);
+        h.engine.backend.calibration_failure = Some(failure.clone());
+        h.command(Command::Calibrate, 0);
+        h.run_through(3000);
+        assert!(
+            h.events.borrow().iter().any(
+                |event| matches!(event, Event::CalibrationFailed(actual) if *actual == failure)
+            )
+        );
+        assert_eq!(h.engine.backend.saves, 0);
+        assert_eq!(h.engine.phase.state(), State::Inactive);
+    }
+}
+
+#[test]
+fn calibration_reports_a_safety_check_failure_without_saving() {
+    let mut h = Harness::new(false, []);
+    h.engine.backend.emergency_error = true;
+    h.command(Command::Calibrate, 0);
+    h.run_through(0);
+    assert_eq!(h.engine.phase.state(), State::Inactive);
+    assert_eq!(h.engine.backend.images, 0);
+    assert_eq!(h.engine.backend.saves, 0);
+    assert!(h.events.borrow().iter().any(|event| matches!(
+        event,
+        Event::CalibrationFailed(CalibrationFailure::Safety(message)) if message == "safety check failed"
+    )));
 }
 
 #[test]
@@ -339,10 +509,8 @@ fn cancellation_while_preparing_calibration_prevents_publication() {
     assert_eq!(h.engine.backend.images, 1);
     assert_eq!(h.engine.backend.saves, 0);
     assert_eq!(h.engine.phase.state(), State::Inactive);
-    assert!(
-        !h.events
-            .borrow()
-            .iter()
-            .any(|event| matches!(event, Event::CalibrationSaved))
-    );
+    assert!(!h.events.borrow().iter().any(|event| matches!(
+        event,
+        Event::CalibrationSaved | Event::CalibrationFailed(_) | Event::Diagnostic(_)
+    )));
 }

@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod activation_tests;
 mod i18n;
 mod instance;
 mod placement;
@@ -19,7 +21,7 @@ use image::{RgbaImage, imageops::FilterType};
 use lol_auto_queue::{
     APP_NAME,
     data::{Language, Settings, Store},
-    engine::{Command, Event, Session, State},
+    engine::{CalibrationFailure, Command, Event, Session, State},
 };
 
 use self::{i18n::Text, instance::Instance, save::Writer};
@@ -73,6 +75,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         close: Closed::Quit,
         quit: false,
         show: false,
+        activation: Activation::default(),
     };
     let text = Text(settings.lang);
     app.log(text.get(
@@ -185,6 +188,77 @@ struct App {
     close: Closed,
     quit: bool,
     show: bool,
+    activation: Activation,
+}
+
+#[derive(Default)]
+enum Activation {
+    #[default]
+    Idle,
+    Waiting(Instant),
+    Starting(Instant),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ActivationDecision {
+    Wait,
+    Start,
+    MinimizeFailed,
+    StartFailed,
+}
+
+impl Activation {
+    fn request(&mut self, now: Instant) {
+        if matches!(self, Self::Idle) {
+            *self = Self::Waiting(now);
+        }
+    }
+
+    fn cancel(&mut self) {
+        *self = Self::Idle;
+    }
+
+    fn pending(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    fn waiting(&self) -> bool {
+        matches!(self, Self::Waiting(_))
+    }
+
+    fn cancel_waiting(&mut self) {
+        if self.waiting() {
+            self.cancel();
+        }
+    }
+
+    fn confirm(&mut self, state: State) {
+        if matches!(self, Self::Starting(_)) && state != State::Inactive {
+            self.cancel();
+        }
+    }
+
+    fn decide(&mut self, now: Instant, window_hidden: bool) -> ActivationDecision {
+        match *self {
+            Self::Waiting(_) if window_hidden => {
+                *self = Self::Starting(now);
+                ActivationDecision::Start
+            }
+            Self::Waiting(since)
+                if now.saturating_duration_since(since) >= Duration::from_secs(3) =>
+            {
+                self.cancel();
+                ActivationDecision::MinimizeFailed
+            }
+            Self::Starting(since)
+                if now.saturating_duration_since(since) >= Duration::from_secs(3) =>
+            {
+                self.cancel();
+                ActivationDecision::StartFailed
+            }
+            _ => ActivationDecision::Wait,
+        }
+    }
 }
 
 impl App {
@@ -199,7 +273,19 @@ impl App {
         Text(self.settings.lang)
     }
 
+    fn state_label(&self) -> &'static str {
+        if self.activation.pending() && self.state == State::Inactive {
+            self.text().get("Starting", "Activando")
+        } else {
+            self.text().state(self.state)
+        }
+    }
+
     fn command(&mut self, command: Command) {
+        if matches!(command, Command::Deactivate | Command::Calibrate) {
+            self.activation.cancel();
+            self.update_tray();
+        }
         if let Some(session) = &self.session
             && !session.send(command)
         {
@@ -207,7 +293,41 @@ impl App {
         }
     }
 
+    fn request_activation(&mut self) {
+        if self.session.is_some() && self.state == State::Inactive && !self.activation.pending() {
+            self.activation.request(Instant::now());
+            self.update_tray();
+        }
+    }
+
+    fn complete_activation(&mut self, window_hidden: bool) {
+        let was_pending = self.activation.pending();
+        match self.activation.decide(Instant::now(), window_hidden) {
+            ActivationDecision::Wait => {}
+            ActivationDecision::Start => self.command(Command::Activate),
+            ActivationDecision::MinimizeFailed => {
+                let text = self.text();
+                self.log(text.get(
+                    "Could not minimize the window; the bot was not started.",
+                    "No se pudo minimizar la ventana; el bot no se activó.",
+                ));
+            }
+            ActivationDecision::StartFailed => {
+                self.command(Command::Deactivate);
+                let text = self.text();
+                self.log(text.get(
+                    "The bot did not confirm startup and was stopped.",
+                    "El bot no confirmó el inicio y se detuvo.",
+                ));
+            }
+        }
+        if was_pending && !self.activation.pending() {
+            self.update_tray();
+        }
+    }
+
     fn worker_stopped(&mut self) {
+        self.activation.cancel();
         self.session = None;
         self.state = State::Inactive;
         self.update_tray();
@@ -250,8 +370,9 @@ impl App {
 
     fn update_tray(&mut self) {
         let text = self.text();
+        let label = self.state_label();
         if let Some(tray) = &mut self.tray {
-            let active = self.state != State::Inactive;
+            let active = self.state != State::Inactive || self.activation.pending();
             tray.set_label("show", text.get("Show window", "Mostrar ventana"));
             tray.set_label("enable", text.get("Enable bot", "Activar bot"));
             tray.set_label("disable", text.get("Stop bot", "Detener bot"));
@@ -260,7 +381,7 @@ impl App {
             tray.set_enabled("enable", self.session.is_some());
             tray.set_visible("enable", !active);
             tray.set_visible("disable", active);
-            tray.set_tooltip(format!("{APP_NAME} — {}", text.state(self.state)));
+            tray.set_tooltip(format!("{APP_NAME} — {label}"));
             tray.set_icon(if active { active_icon } else { idle_icon }, None);
         }
     }
@@ -272,6 +393,7 @@ impl App {
             let message = match event {
                 Event::StateChanged(state) => {
                     self.state = state;
+                    self.activation.confirm(state);
                     self.update_tray();
                     self.text().state(state)
                 }
@@ -283,11 +405,45 @@ impl App {
                     "Corner safety stop.",
                     "Parada de emergencia por cursor en la esquina.",
                 ),
-                Event::CalibrationSaved => text.get("Template saved.", "Plantilla guardada."),
-                Event::CalibrationFailed => text.get(
-                    "Calibration failed. Show the match prompt and try again.",
-                    "Falló la calibración. Muestra el aviso de partida y vuelve a intentarlo.",
+                Event::ClientUnavailable => text.get(
+                    "Cannot capture the League client. Keep it visible and unobstructed on one monitor.",
+                    "No se puede capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
                 ),
+                Event::ClientAvailable => text.get(
+                    "The League client can be captured again.",
+                    "Se puede volver a capturar el cliente de League.",
+                ),
+                Event::WaitingForPrompt => text.get(
+                    "Client visible. Waiting for a match prompt.",
+                    "Cliente visible. Esperando el aviso de partida.",
+                ),
+                Event::CalibrationSaved => text.get("Template saved.", "Plantilla guardada."),
+                Event::CalibrationFailed(reason) => {
+                    let message = match reason {
+                        CalibrationFailure::ClientUnavailable => text.get(
+                            "Calibration failed: the League client could not be captured. Keep it visible and unobstructed on one monitor.",
+                            "Falló la calibración: no se pudo capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
+                        ).to_owned(),
+                        CalibrationFailure::ButtonNotFound => text.get(
+                            "Calibration failed: the accept button was not detected in the client.",
+                            "Falló la calibración: no se detectó el botón de aceptar en el cliente.",
+                        ).to_owned(),
+                        CalibrationFailure::Capture(error) => format!(
+                            "{}: {error}",
+                            text.get("Calibration capture failed", "Falló la captura para calibrar")
+                        ),
+                        CalibrationFailure::Template(error) => format!(
+                            "{}: {error}",
+                            text.get("The calibration template could not be saved", "No se pudo guardar la plantilla de calibración")
+                        ),
+                        CalibrationFailure::Safety(error) => format!(
+                            "{}: {error}",
+                            text.get("Calibration safety check failed", "Falló la comprobación de seguridad de la calibración")
+                        ),
+                    };
+                    self.log(message);
+                    continue;
+                }
                 Event::Diagnostic(error) => {
                     self.log(format!(
                         "{}: {error}",
@@ -317,7 +473,9 @@ impl App {
                         self.page = Page::Settings;
                         self.show = true;
                     }
-                    TrayEvent::Menu("enable") => self.command(Command::Activate),
+                    TrayEvent::Menu("enable") => {
+                        self.request_activation();
+                    }
                     TrayEvent::Menu("disable") => self.command(Command::Deactivate),
                     _ => {}
                 }
@@ -359,9 +517,16 @@ impl Resident for App {
         if self.quit {
             Headless::Quit
         } else if std::mem::take(&mut self.show) {
+            self.activation.cancel_waiting();
+            self.update_tray();
             Headless::Show
         } else {
-            Headless::WaitFor(Duration::MAX)
+            self.complete_activation(true);
+            Headless::WaitFor(if self.activation.pending() {
+                Duration::from_millis(100)
+            } else {
+                Duration::MAX
+            })
         }
     }
 
