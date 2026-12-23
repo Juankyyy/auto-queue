@@ -12,6 +12,19 @@ const CORRUPT: &[u8] = include_bytes!("../fixtures/vision/corrupt.png");
 const BLANK: &[u8] = include_bytes!("../fixtures/vision/blank.png");
 
 #[test]
+fn detection_recovers_after_releasing_workspace() {
+    let image =
+        RgbImage::from_png(include_bytes!("../fixtures/vision/real_calibration_es.png")).unwrap();
+    let template = Template::from_png(FACTORY).unwrap().unwrap();
+    let mut detector = Detector::new(Some(template));
+    let before = detector.detect(image.frame(), 0.80).unwrap();
+    detector.release_workspace();
+    let after = detector.detect(image.frame(), 0.80).unwrap();
+    assert_eq!(before.center, after.center);
+    assert_eq!(before.score, after.score);
+}
+
+#[test]
 fn calibrates_spanish_and_synthetic_english_prompts() {
     for png in [
         include_bytes!("../fixtures/vision/real_calibration_es.png").as_slice(),

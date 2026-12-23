@@ -142,6 +142,11 @@ impl Backend for WindowsBackend {
         self.detector.set_template(Some(template));
         Ok(())
     }
+
+    fn release_resources(&mut self) {
+        self.detector.release_workspace();
+        self.desktop = Desktop::default();
+    }
 }
 
 #[cfg(test)]

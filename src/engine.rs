@@ -225,6 +225,7 @@ trait Backend {
     fn click(&mut self, target: Self::Target, center: [u32; 2]) -> Result<Click, String>;
     fn prepare_calibration(&mut self) -> Result<Self::Calibration, CalibrationFailure>;
     fn publish_calibration(&mut self, calibration: Self::Calibration) -> Result<(), String>;
+    fn release_resources(&mut self);
 }
 
 #[derive(Clone, Copy)]
@@ -311,6 +312,9 @@ impl<B: Backend> Engine<B> {
         let state = phase.state();
         if state == State::Inactive {
             self.check_at = None;
+            if previous != State::Inactive {
+                self.backend.release_resources();
+            }
         }
         if state != previous {
             emit(Event::StateChanged(state));

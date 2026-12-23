@@ -58,7 +58,14 @@ pub(super) struct Workspace {
     product: Vec<Complex32>,
     correlation: Vec<f32>,
     gray: Vec<u8>,
-    integral: Vec<[u64; 2]>,
+    // MAX_PIXELS * 255 fits in u32.
+    sums: Vec<u32>,
+    squares: Squares,
+}
+
+enum Squares {
+    Compact(Vec<u32>),
+    Wide(Vec<u64>),
 }
 
 impl Workspace {
@@ -84,6 +91,19 @@ impl Workspace {
                 })
             })
             .collect();
+        let integral_len = (frame.width + 1) * (frame.height + 1);
+        // Prefixes may wrap, but each queried rectangle must fit in u32.
+        let compact = kernels
+            .iter()
+            .filter(|kernel| kernel.fits(frame))
+            .all(|kernel| {
+                (kernel.width as u64) * (kernel.height as u64) * 255 * 255 <= u64::from(u32::MAX)
+            });
+        let squares = if compact {
+            Squares::Compact(vec![0; integral_len])
+        } else {
+            Squares::Wide(vec![0; integral_len])
+        };
         Self {
             width: frame.width,
             height: frame.height,
@@ -91,7 +111,8 @@ impl Workspace {
             product: vec![Complex32::default(); spectrum_len],
             correlation: vec![0.0; fft.width * fft.height],
             gray: Vec::with_capacity(frame.width * frame.height),
-            integral: vec![[0, 0]; (frame.width + 1) * (frame.height + 1)],
+            sums: vec![0; integral_len],
+            squares,
             fft,
             templates,
         }
@@ -105,9 +126,9 @@ impl Workspace {
         self.gray.clear();
         self.gray.extend(frame.rgb().map(luma));
         self.update_integral();
-        let &[sum, squares] = self.integral.last()?;
+        let sum = u64::from(*self.sums.last()?);
         let count = self.gray.len() as u64;
-        if squares * count == sum * sum {
+        if self.gray.iter().all(|&pixel| pixel == self.gray[0]) {
             return None;
         }
         let mean = sum as f32 / count as f32;
@@ -148,16 +169,50 @@ impl Workspace {
 
     fn update_integral(&mut self) {
         let stride = self.width + 1;
-        for (y, pixels) in self.gray.chunks_exact(self.width).enumerate() {
-            let (prior, rest) = self.integral.split_at_mut((y + 1) * stride);
-            let previous = &prior[y * stride + 1..];
-            let current = &mut rest[1..stride];
-            let (mut sum, mut squares) = (0, 0);
-            for ((&pixel, &above), cell) in pixels.iter().zip(previous).zip(current) {
-                let pixel = u64::from(pixel);
-                sum += pixel;
-                squares += pixel * pixel;
-                *cell = [above[0] + sum, above[1] + squares];
+        macro_rules! fill {
+            ($cells:expr, $square_type:ty) => {
+                for (y, pixels) in self.gray.chunks_exact(self.width).enumerate() {
+                    let (prior_sums, rest_sums) = self.sums.split_at_mut((y + 1) * stride);
+                    let (prior_squares, rest_squares) = $cells.split_at_mut((y + 1) * stride);
+                    let previous_sums = &prior_sums[y * stride + 1..];
+                    let previous_squares = &prior_squares[y * stride + 1..];
+                    let current_sums = &mut rest_sums[1..stride];
+                    let current_squares = &mut rest_squares[1..stride];
+                    let (mut sum, mut squares) = (0_u32, 0 as $square_type);
+                    for ((((&pixel, &above_sum), &above_squares), cell_sum), cell_squares) in pixels
+                        .iter()
+                        .zip(previous_sums)
+                        .zip(previous_squares)
+                        .zip(current_sums)
+                        .zip(current_squares)
+                    {
+                        let pixel = u32::from(pixel);
+                        sum += pixel;
+                        squares = squares.wrapping_add((pixel * pixel) as $square_type);
+                        *cell_sum = above_sum + sum;
+                        *cell_squares = above_squares.wrapping_add(squares);
+                    }
+                }
+            };
+        }
+        match &mut self.squares {
+            Squares::Compact(cells) => fill!(cells, u32),
+            Squares::Wide(cells) => fill!(cells, u64),
+        }
+    }
+
+    fn rectangle_squares(&self, top: usize, bottom: usize, left: usize, right: usize) -> u64 {
+        match &self.squares {
+            Squares::Compact(cells) => u64::from(
+                cells[bottom + right]
+                    .wrapping_add(cells[top + left])
+                    .wrapping_sub(cells[bottom + left])
+                    .wrapping_sub(cells[top + right]),
+            ),
+            Squares::Wide(cells) => {
+                cells[bottom + right] + cells[top + left]
+                    - cells[bottom + left]
+                    - cells[top + right]
             }
         }
     }
@@ -169,13 +224,16 @@ impl Workspace {
         let mut best_score = f64::NEG_INFINITY;
         let mut location = None;
         for y in 0..=self.height - kernel.height {
-            let top = &self.integral[y * stride..(y + 1) * stride];
-            let bottom = &self.integral[(y + kernel.height) * stride..][..stride];
+            let top_sums = &self.sums[y * stride..(y + 1) * stride];
+            let bottom_sums = &self.sums[(y + kernel.height) * stride..][..stride];
             let scores = &self.correlation[y * self.fft.width..][..regions];
             for (x, &covariance) in scores.iter().enumerate() {
                 let right = x + kernel.width;
-                let sum = bottom[right][0] + top[x][0] - bottom[x][0] - top[right][0];
-                let squares = bottom[right][1] + top[x][1] - bottom[x][1] - top[right][1];
+                let sum = u64::from(bottom_sums[right]) + u64::from(top_sums[x])
+                    - u64::from(bottom_sums[x])
+                    - u64::from(top_sums[right]);
+                let squares =
+                    self.rectangle_squares(y * stride, (y + kernel.height) * stride, x, right);
                 // The integer form avoids cancellation in nearly flat windows.
                 let variance = squares * count - sum * sum;
                 if variance > 0 {
@@ -310,6 +368,44 @@ fn transpose(input: &[Complex32], output: &mut [Complex32], width: usize, height
                     output[x * height + y] = input[y * width + x];
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vision::PixelFormat;
+
+    #[test]
+    fn squared_integrals_handle_wrapping_and_large_kernels() {
+        let (width, height) = (512_usize, 512_usize);
+        let mut pixels = vec![255_u8; width * height * 3];
+        for pixel in pixels.as_chunks_mut::<3>().0.iter_mut().step_by(97) {
+            pixel.fill(201);
+        }
+        let frame = Frame::new(width as u32, height as u32, PixelFormat::Rgb8, &pixels).unwrap();
+        for (kernel_width, kernel_height, compact) in [(20, 20, true), (260, 260, false)] {
+            let mut template = vec![0; kernel_width * kernel_height];
+            template[0] = 255;
+            let kernel = Kernel::new(kernel_width, kernel_height, &template).unwrap();
+            let mut workspace = Workspace::new(frame, &[kernel]);
+            assert_eq!(matches!(workspace.squares, Squares::Compact(_)), compact);
+            workspace.gray.extend(frame.rgb().map(luma));
+            workspace.update_integral();
+            let (left, top) = (width - kernel_width, height - kernel_height);
+            let expected: u64 = workspace
+                .gray
+                .chunks_exact(width)
+                .skip(top)
+                .take(kernel_height)
+                .flat_map(|row| &row[left..left + kernel_width])
+                .map(|&pixel| u64::from(pixel) * u64::from(pixel))
+                .sum();
+            assert_eq!(
+                workspace.rectangle_squares(top * (width + 1), height * (width + 1), left, width),
+                expected
+            );
         }
     }
 }

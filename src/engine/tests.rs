@@ -16,6 +16,7 @@ struct Fake {
     saves: usize,
     save_fails: bool,
     calibration_failure: Option<CalibrationFailure>,
+    releases: usize,
 }
 
 impl Backend for Fake {
@@ -67,6 +68,10 @@ impl Backend for Fake {
         }
         self.saves += 1;
         Ok(())
+    }
+
+    fn release_resources(&mut self) {
+        self.releases += 1;
     }
 }
 
@@ -129,6 +134,20 @@ fn prompt(window: u8, snapshot: u8) -> Observation<(u8, u8)> {
         target: (window, snapshot),
         center: [u32::from(snapshot), 7],
     }
+}
+
+#[test]
+fn inactive_transition_releases_resources_once_per_active_session() {
+    let mut h = Harness::new(true, []);
+    h.command(Command::Deactivate, 0);
+    assert_eq!(h.engine.backend.releases, 0);
+    h.command(Command::Activate, 1);
+    h.command(Command::Deactivate, 2);
+    h.command(Command::Deactivate, 3);
+    assert_eq!(h.engine.backend.releases, 1);
+    h.command(Command::Calibrate, 4);
+    h.command(Command::Deactivate, 5);
+    assert_eq!(h.engine.backend.releases, 2);
 }
 
 #[test]

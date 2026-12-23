@@ -22,6 +22,7 @@ LoL Auto Queue is a Windows desktop app that detects the League of Legends match
 - **Single match or continuous mode:** Stop after sending an accept click, or keep searching. In continuous mode, the app waits for the current prompt to disappear before trying again.
 - **Adjustable detection:** Set an acceptance delay from 0.1 to 3 seconds and a detection threshold from 50% to 99%. Calibrate against a visible match prompt when needed; canceling the countdown keeps your existing template.
 - **Tray controls:** Show the window, change the bot state, open Settings or exit from the notification area. Launching the app again restores the existing instance.
+- **Optional tray-only start:** Launch with `--start-hidden` to start directly in the notification area without opening the graphical window. The bot still starts disabled; if the tray is unavailable, the window opens instead.
 - **Emergency stop:** Move the pointer to a corner of the primary monitor to stop the bot.
 - **English and Spanish:** Switch the interface language in Settings. Home also includes an optional event log.
 - **Rebuilt in Rust:** The app uses native Windows capture and input without requiring Python, OpenCV or WebView. In one local build, the executable was about 75% smaller than the Python baseline; sizes can vary between builds.

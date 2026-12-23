@@ -12,6 +12,8 @@ use correlation::{Kernel, Workspace};
 const SCALES: [f64; 3] = [0.85, 1.0, 1.18];
 const MAX_AXIS: u32 = 8192;
 const MAX_PIXELS: u64 = 3840 * 2160;
+// The correlation workspace stores integral pixel sums as u32.
+const _: () = assert!(MAX_PIXELS * 255 <= u32::MAX as u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
@@ -240,6 +242,11 @@ impl Detector {
 
     pub fn set_template(&mut self, template: Option<Template>) {
         self.template = template;
+        self.workspace = None;
+    }
+
+    /// Release frame-sized caches while retaining the recognition template.
+    pub fn release_workspace(&mut self) {
         self.workspace = None;
     }
 

@@ -8,6 +8,7 @@ mod window;
 
 use std::{
     collections::VecDeque,
+    ffi::OsString,
     io,
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -36,7 +37,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     else {
         return Ok(());
     };
-    let store = profile()?;
+    let options = Options::parse(std::env::args_os().skip(1))?;
+    let store = match options.profile_dir {
+        Some(path) => Store::new(path, Vec::new())?,
+        None => Store::discover()?,
+    };
     let migration_error = store.migrate_legacy().err();
     let loaded = store.load_settings()?;
     let settings = loaded.settings;
@@ -114,7 +119,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         width: app_icon().width(),
         height: app_icon().height(),
     });
-    let result = Shell::new(app, &waker).run(|lease| {
+    let result = Shell::new(app, &waker).start_hidden(options.start_hidden).run(|lease| {
         let language = lease.peek(|app| app.settings.lang);
         let graphics = Graphics::new(APP_NAME).dialog(move |trouble| {
             if language == Language::En {
@@ -155,17 +160,82 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn profile() -> io::Result<Store> {
-    let mut args = std::env::args_os().skip(1);
-    match (args.next(), args.next(), args.next()) {
-        (None, None, None) => Store::discover(),
-        (Some(flag), Some(path), None) if flag == "--profile-dir" => {
-            Store::new(PathBuf::from(path), Vec::new())
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    profile_dir: Option<PathBuf>,
+    start_hidden: bool,
+}
+
+impl Options {
+    fn parse(args: impl IntoIterator<Item = OsString>) -> io::Result<Self> {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            if arg == "--start-hidden" && !options.start_hidden {
+                options.start_hidden = true;
+            } else if arg == "--profile-dir" && options.profile_dir.is_none() {
+                let path = args.next().ok_or_else(invalid_options)?;
+                if path.is_empty() || path == "--start-hidden" || path == "--profile-dir" {
+                    return Err(invalid_options());
+                }
+                options.profile_dir = Some(path.into());
+            } else {
+                return Err(invalid_options());
+            }
         }
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: LoLAutoQueue [--profile-dir <absolute path>]",
-        )),
+        Ok(options)
+    }
+}
+
+fn invalid_options() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "usage: LoLAutoQueue [--start-hidden] [--profile-dir <absolute path>]",
+    )
+}
+
+#[cfg(test)]
+mod options_tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> io::Result<Options> {
+        Options::parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn supports_default_profile_and_hidden_start_in_either_order() {
+        assert_eq!(parse(&[]).unwrap(), Options::default());
+        assert!(parse(&["--start-hidden"]).unwrap().start_hidden);
+        let expected = Options {
+            profile_dir: Some(PathBuf::from(r"C:\profile")),
+            start_hidden: true,
+        };
+        assert_eq!(
+            parse(&["--profile-dir", r"C:\profile", "--start-hidden"]).unwrap(),
+            expected
+        );
+        assert_eq!(
+            parse(&["--start-hidden", "--profile-dir", r"C:\profile"]).unwrap(),
+            expected
+        );
+        assert!(
+            !parse(&["--profile-dir", r"C:\profile"])
+                .unwrap()
+                .start_hidden
+        );
+    }
+
+    #[test]
+    fn rejects_missing_duplicate_and_unknown_options() {
+        for args in [
+            &["--profile-dir"][..],
+            &["--profile-dir", "--start-hidden"],
+            &["--start-hidden", "--start-hidden"],
+            &["--profile-dir", "one", "--profile-dir", "two"],
+            &["--unknown"],
+        ] {
+            assert_eq!(parse(args).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        }
     }
 }
 
@@ -504,6 +574,10 @@ impl App {
 }
 
 impl Resident for App {
+    fn start_hidden(&mut self) -> bool {
+        self.tray.as_ref().is_some_and(Tray::is_shown)
+    }
+
     fn closed(&self) -> Closed {
         self.close
     }
