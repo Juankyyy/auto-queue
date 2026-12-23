@@ -43,7 +43,7 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 ./stage-artifact.ps1
 ```
 
-El ejecutable y las atribuciones se preparan en `target/windows-x64/`. Los workflows de release publican `LoLAutoQueue.exe` y un archivo separado con los avisos de licencia. `version.txt` proporciona la versión del ejecutable. Consulta [desarrollo y validación](RUST_DEVELOPMENT.md) para los fixtures, las pruebas de escritorio y las mediciones históricas.
+El ejecutable y las atribuciones se preparan en `target/windows-x64/`. El workflow manual de release publica `LoLAutoQueue.exe` y un archivo separado con los avisos de licencia. `version.txt` proporciona la versión del ejecutable. Consulta [desarrollo y validación](RUST_DEVELOPMENT.md) para los fixtures, las pruebas de escritorio y las mediciones históricas.
 
 ## Licencia
 

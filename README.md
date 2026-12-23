@@ -43,7 +43,7 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 ./stage-artifact.ps1
 ```
 
-The executable and third-party notices are staged in `target/windows-x64/`. The release workflows publish `LoLAutoQueue.exe` and a separate archive of license notices. `version.txt` supplies the executable version. See [development and validation](RUST_DEVELOPMENT.md) for fixtures, desktop probes and historical measurements.
+The executable and third-party notices are staged in `target/windows-x64/`. The manual release workflow publishes `LoLAutoQueue.exe` and a separate archive of license notices. `version.txt` supplies the executable version. See [development and validation](RUST_DEVELOPMENT.md) for fixtures, desktop probes and historical measurements.
 
 ## License
 

@@ -11,7 +11,7 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-CI builds the Rust package. Both release workflows stage the Rust executable and third-party notices, publish `dist/LoLAutoQueue.exe`, and attach a separate license archive. No release is triggered by the build commands above.
+CI builds the Rust package. The manual release workflow stages the Rust executable and third-party notices, publishes `dist/LoLAutoQueue.exe`, and attaches a separate license archive. No release is triggered by the build commands above.
 
 ## Python reference behavior and port decisions
 
@@ -138,7 +138,7 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 ./stage-artifact.ps1
 ```
 
-The staging script copies `LoLAutoQueue.exe` and the attribution files to `target/windows-x64/`, which CI uploads as a build artifact. Release workflows publish the executable and a separate attribution archive.
+The staging script copies `LoLAutoQueue.exe` and the attribution files to `target/windows-x64/`, which CI uploads as a build artifact. The manual release workflow publishes the executable and a separate attribution archive.
 
 ### Local package results
 
