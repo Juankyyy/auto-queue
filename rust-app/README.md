@@ -153,9 +153,11 @@ The staging script copies `LoLAutoQueue.exe` and the attribution files to `targe
 Live result and unverified scenarios:
 
 - The user confirmed on the actual Spanish League client that calibration saved the template, the bot sent the accept click, the client accepted the match without manual input, and the bot auto-deactivated. This is one successful live scenario; exact end-to-end latency was not measured.
+- The user also confirmed that the application works with the real League client on a secondary monitor. The tested scale and detailed sequence were not recorded.
 - At the owner's request, no further checks will be made for full-application search CPU, continuous mode, or a real English prompt. Full-application search CPU and these real-client scenarios remain unverified.
-- Secondary-monitor scenarios at available scales, a covered or minimized client, and deactivation during the delay remain unverified on the real client. Deterministic tests cover related cancellation, occlusion and cooldown behavior but do not substitute for live verification.
+- Secondary-monitor scenarios at other scales, a covered or minimized client, and deactivation during the delay remain unverified on the real client. Deterministic tests cover related cancellation, occlusion and cooldown behavior but do not substitute for live verification.
 - Windows 10 was not tested. The owner also chose not to perform the clean-Windows or VM test, so portability and WARP operation in that environment remain unverified.
+- The owner accepted these remaining validation gaps and considers step 07 complete.
 
 The detector fixture tests and local software-rendering probe do not replace those checks.
 
