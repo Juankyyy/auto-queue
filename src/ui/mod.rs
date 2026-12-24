@@ -4,6 +4,7 @@ mod i18n;
 mod instance;
 mod placement;
 mod save;
+mod startup;
 mod window;
 
 use std::{
@@ -38,6 +39,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
     let options = Options::parse(std::env::args_os().skip(1))?;
+    let startup_profile = options.profile_dir.clone();
     let store = match options.profile_dir {
         Some(path) => Store::new(path, Vec::new())?,
         None => Store::discover()?,
@@ -73,6 +75,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         tray,
         instance,
         settings,
+        startup_profile,
         state: State::Inactive,
         client: ClientStatus::Unknown,
         calibration_result: None,
@@ -277,6 +280,7 @@ struct App {
     tray: Option<Tray>,
     instance: Instance,
     settings: Settings,
+    startup_profile: Option<PathBuf>,
     state: State,
     client: ClientStatus,
     calibration_result: Option<Result<(), CalibrationFailure>>,

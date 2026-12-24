@@ -14,7 +14,7 @@ use lol_auto_queue::{
     engine::{Command, State},
 };
 
-use super::{App, ClientStatus, Page, placement};
+use super::{App, ClientStatus, Page, placement, startup};
 
 const BG: egui::Color32 = egui::Color32::from_rgb(12, 19, 30);
 const CARD: egui::Color32 = egui::Color32::from_rgb(26, 38, 54);
@@ -66,6 +66,7 @@ pub fn viewport(icon: Arc<egui::IconData>) -> egui::ViewportBuilder {
 
 pub struct Window {
     app: Held<App>,
+    startup: Result<startup::State, String>,
 }
 
 impl Window {
@@ -84,7 +85,9 @@ impl Window {
         {
             placement::restore(window, position);
         }
-        Self { app }
+        let startup =
+            startup::state(app.startup_profile.as_deref()).map_err(|error| error.to_string());
+        Self { app, startup }
     }
 
     fn remember_position(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
@@ -393,6 +396,68 @@ impl Window {
             .title(text.get("Application", "Aplicación"))
             .fill()
             .show(ui, |ui| {
+                match &self.startup {
+                    Ok(state) => {
+                        let mut requested = *state == startup::State::On;
+                        let previous = *state;
+                        if ui
+                            .add(Toggle::new(
+                                &mut requested,
+                                text.get("Start with Windows", "Iniciar con Windows"),
+                            ))
+                            .changed()
+                        {
+                            match startup::set_enabled(
+                                requested,
+                                self.app.startup_profile.as_deref(),
+                            ) {
+                                Ok(()) => self.startup = Ok(if requested {
+                                    startup::State::On
+                                } else {
+                                    startup::State::Off
+                                }),
+                                Err(error) => {
+                                    self.startup = Err(error.to_string());
+                                }
+                            }
+                        }
+                        if previous == startup::State::Blocked || previous == startup::State::Outdated {
+                            ui.label(if previous == startup::State::Blocked {
+                                text.get(
+                                    "Windows has disabled this startup entry. Turn it on here to re-enable it.",
+                                    "Windows ha desactivado esta entrada de inicio. Actívala aquí para volver a habilitarla.",
+                                )
+                            } else {
+                                text.get(
+                                    "The startup entry points to a different executable or profile. Turn it on to update it.",
+                                    "La entrada de inicio apunta a otro ejecutable o perfil. Actívala para actualizarla.",
+                                )
+                            });
+                            if ui.add(Button::new(text.get("Remove startup entry", "Eliminar entrada de inicio"))).clicked() {
+                                self.startup = startup::set_enabled(false, self.app.startup_profile.as_deref())
+                                    .map(|()| startup::State::Off)
+                                    .map_err(|error| error.to_string());
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        Alert::warning(format!(
+                            "{}: {error}",
+                            text.get(
+                                "Unable to manage Windows startup",
+                                "No se pudo gestionar el inicio con Windows"
+                            )
+                        ))
+                        .show(ui);
+                        if ui
+                            .add(Button::new(text.get("Retry", "Reintentar")))
+                            .clicked()
+                        {
+                            self.startup = startup::state(self.app.startup_profile.as_deref())
+                                .map_err(|error| error.to_string());
+                        }
+                    }
+                }
                 ui.add(Toggle::new(
                     &mut self.app.settings.close_to_tray,
                     text.get(
@@ -489,11 +554,16 @@ impl eframe::App for Window {
                     .tabs([text.home(), text.detection(), text.settings()])
                     .fill()
                     .show(ui);
+                let previous_page = self.app.page;
                 self.app.page = match selected {
                     1 => Page::Detection,
                     2 => Page::Settings,
                     _ => Page::Home,
                 };
+                if previous_page != Page::Settings && self.app.page == Page::Settings {
+                    self.startup = startup::state(self.app.startup_profile.as_deref())
+                        .map_err(|error| error.to_string());
+                }
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
