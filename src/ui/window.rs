@@ -5,19 +5,51 @@ use std::{
 
 use fastframe_shell::{Closed, Held};
 use fastframe_tray::Tray;
-use fastframe_ui::{Button, Look, Theme};
+use fastframe_ui::{
+    Alert, Button, ButtonGroup, Disclosure, GroupBox, Look, Slider, TabBar, Theme, Toggle,
+};
 use lol_auto_queue::{
     APP_NAME,
     data::{DELAY_RANGE, Language, THRESHOLD_RANGE},
     engine::{Command, State},
 };
 
-use super::{App, Page, placement};
+use super::{App, ClientStatus, Page, placement};
 
-const BG: egui::Color32 = egui::Color32::from_rgb(13, 17, 23);
-const CARD: egui::Color32 = egui::Color32::from_rgb(22, 27, 34);
-const GOLD: egui::Color32 = egui::Color32::from_rgb(200, 155, 60);
-const CYAN: egui::Color32 = egui::Color32::from_rgb(0, 229, 255);
+const BG: egui::Color32 = egui::Color32::from_rgb(12, 19, 30);
+const CARD: egui::Color32 = egui::Color32::from_rgb(26, 38, 54);
+const GOLD: egui::Color32 = egui::Color32::from_rgb(237, 199, 128);
+const CYAN: egui::Color32 = egui::Color32::from_rgb(144, 239, 225);
+const MUTED: egui::Color32 = egui::Color32::from_rgb(190, 202, 218);
+
+fn font_definitions() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let regular = egui::FontData::from_static(include_bytes!(
+        "../../assets/fonts/SpaceGrotesk-Regular.ttf"
+    ))
+    .tweak(egui::FontTweak {
+        hinting: Some(false),
+        ..Default::default()
+    });
+    let bold =
+        egui::FontData::from_static(include_bytes!("../../assets/fonts/SpaceGrotesk-Bold.ttf"));
+    fonts
+        .font_data
+        .insert("space-grotesk".into(), Arc::new(regular));
+    fonts
+        .font_data
+        .insert("space-grotesk-bold".into(), Arc::new(bold));
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "space-grotesk".into());
+    fonts.families.insert(
+        egui::FontFamily::Name("space-bold".into()),
+        vec!["space-grotesk-bold".into(), "space-grotesk".into()],
+    );
+    fonts
+}
 
 pub fn viewport(icon: Arc<egui::IconData>) -> egui::ViewportBuilder {
     egui::ViewportBuilder::default()
@@ -40,6 +72,7 @@ impl Window {
             ctx,
             Look::studio().with_theme(Theme::cyan()).egui_visuals(true),
         );
+        ctx.set_fonts(font_definitions());
         egui_extras::install_image_loaders(ctx);
         fastframe_titlebar::install(ctx);
         if let Some(position) = app.settings.pos
@@ -78,7 +111,17 @@ impl Window {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.add_space(12.0);
-                ui.label(egui::RichText::new(APP_NAME).color(GOLD).strong());
+                ui.label(
+                    egui::RichText::new(APP_NAME)
+                        .color(GOLD)
+                        .size(14.0)
+                        .family(egui::FontFamily::Name("space-bold".into())),
+                );
+                ui.label(
+                    egui::RichText::new(concat!("v", env!("LOLAQ_VERSION")))
+                        .size(12.0)
+                        .color(MUTED),
+                );
             },
         );
         fastframe_titlebar::controls(
@@ -104,25 +147,39 @@ impl Window {
         egui::Frame::new()
             .fill(CARD)
             .corner_radius(10)
-            .inner_margin(20)
+            .inner_margin(16)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.vertical_centered(|ui| {
-                    ui.heading(
-                        egui::RichText::new(self.app.state_label()).color(if active {
-                            CYAN
-                        } else {
-                            GOLD
-                        }),
-                    );
+                ui.label(egui::RichText::new(text.get("Bot status", "Estado del bot")).size(12.0).color(MUTED));
+                ui.vertical(|ui| {
+                    let warning = state == State::Searching && self.app.client == ClientStatus::Unavailable;
+                    let color = if warning || !active { GOLD } else { CYAN };
+                    ui.heading(egui::RichText::new(self.app.state_label()).color(color).family(egui::FontFamily::Name("space-bold".into())));
+                    let description = if self.app.session.is_none() {
+                        text.get("The queue worker stopped. Restart the application.", "El motor de cola se detuvo. Reinicia la aplicación.")
+                    } else if self.app.activation.pending() {
+                        text.get("Starting the bot.", "Activando el bot.")
+                    } else {
+                        match state {
+                            State::Inactive => text.get("Start the bot when you enter the queue.", "Activa el bot al entrar en cola."),
+                            State::Searching if warning => text.get("Keep the League client visible, unobstructed and on one monitor.", "Mantén el cliente de League visible, sin cubrir y en un solo monitor."),
+                            State::Searching if self.app.client == ClientStatus::Available => text.get("The client is visible. The bot is active.", "El cliente está visible. El bot está activo."),
+                            State::Searching => text.get("Checking the League client.", "Comprobando el cliente de League."),
+                            State::WaitingToClick => text.get("Checking the prompt before sending the click.", "Se comprobará el aviso antes de enviar el clic."),
+                            State::Cooldown => text.get("Waiting for the current prompt to disappear.", "Esperando a que desaparezca el aviso actual."),
+                            State::Calibrating { .. } => text.get("Keep the match prompt visible and unobstructed.", "Mantén el aviso de partida visible y sin cubrir."),
+                        }
+                    };
+                    ui.label(egui::RichText::new(description).color(MUTED));
                     if let State::Calibrating { ends_at } = state {
                         let left = ends_at.saturating_duration_since(Instant::now());
                         ui.label(format!("{} s", left.as_secs_f32().ceil()));
                         if !left.is_zero() {
-                            ui.ctx().request_repaint_after(Duration::from_millis(250));
+                            let next = left.as_secs_f64() - (left.as_secs_f64().ceil() - 1.0);
+                            ui.ctx().request_repaint_after(Duration::from_secs_f64(next.max(0.01)));
                         }
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(6.0);
                     ui.add_enabled_ui(self.app.session.is_some(), |ui| {
                         let label = match state {
                             State::Inactive if active => {
@@ -134,7 +191,7 @@ impl Window {
                             }
                             _ => text.get("Stop bot", "Detener bot"),
                         };
-                        if ui.add(Button::primary(label)).clicked() {
+                        if ui.add(Button::primary(label).min_width(ui.available_width()).height(36.0)).clicked() {
                             if !active {
                                 self.app.request_activation();
                                 ui.ctx().request_repaint();
@@ -145,95 +202,227 @@ impl Window {
                     });
                 });
             });
-        ui.label(text.get(
-            "Keep the League client visible and unobstructed. Move the cursor to a primary-monitor corner for an emergency stop.",
-            "Mantén visible y sin cubrir el cliente de League. Mueve el cursor a una esquina del monitor principal para detener el bot.",
-        ));
-        ui.checkbox(
-            &mut self.app.settings.log_visible,
-            text.get("Show event log", "Mostrar registro"),
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(if active {
+                text.get(
+                    "Emergency stop: move the cursor to a primary-monitor corner.",
+                    "Parada de emergencia: lleva el cursor a una esquina del monitor principal.",
+                )
+            } else {
+                text.get(
+                    "Keep the League client visible and unobstructed on one monitor.",
+                    "Mantén el cliente de League visible, sin cubrir y en un solo monitor.",
+                )
+            })
+            .color(MUTED)
+            .size(12.0),
         );
-        if self.app.settings.log_visible {
-            egui::Frame::new()
-                .fill(CARD)
-                .corner_radius(8)
-                .inner_margin(8)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("event-log")
-                        .max_height(120.0)
-                        .stick_to_bottom(true)
-                        .show(ui, |ui| {
-                            for entry in &self.app.log {
-                                ui.label(entry);
-                            }
-                        });
-                });
-        }
+        ui.add_space(6.0);
+        GroupBox::new()
+            .title(text.get("Queue mode", "Modo de cola"))
+            .fill()
+            .show(ui, |ui| {
+                let mut selection = vec![usize::from(!self.app.settings.auto_deactivate)];
+                ButtonGroup::new()
+                    .button(Button::new(text.get("One match", "Una partida")))
+                    .button(Button::new(text.get("Continuous", "Continuo")))
+                    .selection(&mut selection)
+                    .show(ui);
+                if let Some(&selected) = selection.first() {
+                    self.app.settings.auto_deactivate = selected == 0;
+                }
+                ui.label(
+                    egui::RichText::new(if self.app.settings.auto_deactivate {
+                        text.get(
+                            "Stops after sending an accept click.",
+                            "Se detiene tras enviar un clic de aceptación.",
+                        )
+                    } else {
+                        text.get(
+                            "Keeps searching until you stop the bot.",
+                            "Sigue buscando hasta que detengas el bot.",
+                        )
+                    })
+                    .size(12.0)
+                    .color(MUTED),
+                );
+            });
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(text.get("Last result", "Último resultado"))
+                .size(12.0)
+                .color(MUTED),
+        );
+        ui.label(if self.app.click_sent {
+            text.get("Accept click sent during this session. Server acceptance is not confirmed.", "Clic de aceptación enviado durante esta sesión. La aceptación del servidor no está confirmada.")
+        } else {
+            text.get("No accept click sent in this session.", "Aún no se ha enviado ningún clic de aceptación en esta sesión.")
+        });
+        ui.separator();
+        let mut log_visible = self.app.settings.log_visible;
+        Disclosure::new(text.get("Event log", "Registro de actividad"))
+            .id_salt("event-log-disclosure")
+            .open(&mut log_visible)
+            .show(ui, |ui| {
+                egui::Frame::new()
+                    .fill(CARD)
+                    .corner_radius(8)
+                    .inner_margin(8)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("event-log")
+                            .max_height(120.0)
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                for entry in &self.app.log {
+                                    ui.label(entry);
+                                }
+                            });
+                    });
+            });
+        self.app.settings.log_visible = log_visible;
     }
 
-    fn settings(&mut self, ui: &mut egui::Ui) {
+    fn detection(&mut self, ui: &mut egui::Ui) {
         let text = self.app.text();
-        ui.heading(text.get("Detection and timing", "Detección y tiempos"));
-        ui.add(
-            egui::Slider::new(&mut self.app.settings.delay, DELAY_RANGE)
-                .step_by(0.01)
-                .fixed_decimals(2)
-                .suffix(" s")
-                .text(text.get("Accept delay", "Retardo de aceptación")),
-        );
-        ui.add(
-            egui::Slider::new(&mut self.app.settings.threshold, THRESHOLD_RANGE)
-                .step_by(0.01)
-                .fixed_decimals(2)
-                .text(text.get("Detection threshold", "Umbral de detección")),
-        );
-        ui.separator();
-        ui.checkbox(
-            &mut self.app.settings.auto_deactivate,
-            text.get(
-                "Stop the bot after sending an accept click",
-                "Detener el bot tras enviar el clic de aceptación",
-            ),
-        );
-        ui.checkbox(
-            &mut self.app.settings.close_to_tray,
-            text.get(
-                "Close to the notification area",
-                "Minimizar al área de notificación al cerrar",
-            ),
-        );
-        ui.separator();
-        ui.heading(text.get("Recognition template", "Plantilla de reconocimiento"));
+        GroupBox::new()
+            .title(text.get("Accept delay", "Retardo de aceptación"))
+            .fill()
+            .show(ui, |ui| {
+                ui.label(format!("{:.2} s", self.app.settings.delay));
+                let mut delay = self.app.settings.delay as f32;
+                if ui
+                    .add(
+                        Slider::new(
+                            &mut delay,
+                            *DELAY_RANGE.start() as f32..=*DELAY_RANGE.end() as f32,
+                        )
+                        .step(0.01)
+                        .label(text.get("Accept delay", "Retardo de aceptación")),
+                    )
+                    .changed()
+                {
+                    self.app.settings.delay = (f64::from(delay) * 100.0).round() / 100.0;
+                }
+            });
+        ui.add_space(10.0);
+        GroupBox::new().title(text.get("Calibration", "Calibración")).fill().show(ui, |ui| {
         ui.label(text.get(
             "The app will minimize. You have three seconds to show the match prompt unobstructed.",
             "La aplicación se minimizará. Tienes tres segundos para mostrar el aviso de partida sin cubrir.",
         ));
+        if let State::Calibrating { ends_at } = self.app.state {
+            let left = ends_at.saturating_duration_since(Instant::now());
+            ui.label(format!("{} s", left.as_secs_f32().ceil()));
+            if !left.is_zero() {
+                let next = left.as_secs_f64() - (left.as_secs_f64().ceil() - 1.0);
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(next.max(0.01)));
+            }
+        }
+        if let Some(result) = &self.app.calibration_result {
+            use lol_auto_queue::engine::CalibrationFailure;
+            let message = match result {
+                Ok(()) => text.get("Template saved.", "Plantilla guardada.").to_owned(),
+                Err(reason) => match reason {
+                    CalibrationFailure::ClientUnavailable => text.get("Could not capture the client. Keep it visible and unobstructed on one monitor.", "No se pudo capturar el cliente. Mantenlo visible, sin cubrir y en un solo monitor.").to_owned(),
+                    CalibrationFailure::ButtonNotFound => text.get("Accept button not detected. Show the match prompt and try again.", "No se detectó el botón de aceptar. Muestra el aviso de partida y vuelve a intentarlo.").to_owned(),
+                    CalibrationFailure::Capture(error) => format!("{}: {error}", text.get("Capture failed", "Falló la captura")),
+                    CalibrationFailure::Template(error) => format!("{}: {error}", text.get("Could not save the template", "No se pudo guardar la plantilla")),
+                    CalibrationFailure::Safety(error) => format!("{}: {error}", text.get("Safety check failed", "Falló la comprobación de seguridad")),
+                },
+            };
+            if result.is_ok() {
+                Alert::success(message).show(ui);
+            } else {
+                Alert::warning(message).show(ui);
+            }
+        }
+        let calibrating = matches!(self.app.state, State::Calibrating { .. });
         ui.add_enabled_ui(
-            self.app.session.is_some() && self.app.state == State::Inactive,
+            self.app.session.is_some()
+                && (calibrating
+                    || (self.app.state == State::Inactive && !self.app.activation.pending())),
             |ui| {
                 if ui
-                    .add(Button::new(text.get("Calibrate", "Calibrar")))
+                    .add(Button::new(if calibrating {
+                        text.get("Cancel calibration", "Cancelar calibración")
+                    } else if matches!(self.app.calibration_result, Some(Err(_))) {
+                        text.get("Retry calibration", "Reintentar calibración")
+                    } else {
+                        text.get("Calibrate", "Calibrar")
+                    }))
                     .clicked()
                 {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                    self.app.command(Command::Calibrate);
-                    self.app.page = Page::Home;
+                    if calibrating {
+                        self.app.command(Command::Deactivate);
+                    } else {
+                        self.app.calibration_result = None;
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        self.app.command(Command::Calibrate);
+                    }
                 }
             },
         );
-        ui.separator();
-        ui.label(text.get("Language", "Idioma"));
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut self.app.settings.lang, Language::En, "English");
-            ui.radio_value(&mut self.app.settings.lang, Language::Es, "Español");
         });
-        ui.label(text.get(
-            "Use responsibly and follow Riot's terms.",
-            "Usa la aplicación de forma responsable y respeta los términos de Riot.",
-        ));
-        ui.small(concat!("v", env!("LOLAQ_VERSION")));
+        ui.add_space(10.0);
+        Disclosure::new(text.get("Advanced", "Avanzado"))
+            .id_salt("detection-advanced")
+            .show(ui, |ui| {
+                ui.label(format!(
+                    "{}: {:.0} %",
+                    text.get("Detection threshold", "Umbral de detección"),
+                    self.app.settings.threshold * 100.0
+                ));
+                let mut percent = (self.app.settings.threshold * 100.0) as f32;
+                if ui
+                    .add(
+                        Slider::new(
+                            &mut percent,
+                            (*THRESHOLD_RANGE.start() * 100.0) as f32
+                                ..=(*THRESHOLD_RANGE.end() * 100.0) as f32,
+                        )
+                        .step(1.0)
+                        .label(text.get("Detection threshold", "Umbral de detección")),
+                    )
+                    .changed()
+                {
+                    self.app.settings.threshold = f64::from(percent.round()) / 100.0;
+                }
+            });
+    }
+
+    fn settings(&mut self, ui: &mut egui::Ui) {
+        let text = self.app.text();
+        GroupBox::new()
+            .title(text.get("Application", "Aplicación"))
+            .fill()
+            .show(ui, |ui| {
+                ui.add(Toggle::new(
+                    &mut self.app.settings.close_to_tray,
+                    text.get(
+                        "Close to the notification area",
+                        "Minimizar al área de notificación al cerrar",
+                    ),
+                ));
+                ui.label(text.get("Language", "Idioma"));
+                let mut language = Some(self.app.settings.lang);
+                ui.add(
+                    fastframe_ui::Combobox::new("language", &mut language)
+                        .label(text.get("Language", "Idioma"))
+                        .item(Language::En, "English")
+                        .item(Language::Es, "Español"),
+                );
+                if let Some(language) = language {
+                    self.app.settings.lang = language;
+                }
+                ui.label(text.get(
+                    "Use responsibly and follow Riot's terms.",
+                    "Usa la aplicación de forma responsable y respeta los términos de Riot.",
+                ));
+            });
     }
 }
 
@@ -277,19 +466,30 @@ impl eframe::App for Window {
             self.header(ui);
             let text = self.app.text();
             egui::Frame::new().inner_margin(12).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.app.page, Page::Home, text.home());
-                    ui.selectable_value(&mut self.app.page, Page::Settings, text.settings());
-                });
-                ui.separator();
+                let mut selected = match self.app.page {
+                    Page::Home => 0,
+                    Page::Detection => 1,
+                    Page::Settings => 2,
+                };
+                TabBar::new("main-tabs", &mut selected)
+                    .tabs([text.home(), text.detection(), text.settings()])
+                    .fill()
+                    .show(ui);
+                self.app.page = match selected {
+                    1 => Page::Detection,
+                    2 => Page::Settings,
+                    _ => Page::Home,
+                };
+                ui.add_space(8.0);
                 egui::ScrollArea::vertical()
-                    .id_salt(if self.app.page == Page::Home {
-                        "home"
-                    } else {
-                        "settings"
+                    .id_salt(match self.app.page {
+                        Page::Home => "home",
+                        Page::Detection => "detection",
+                        Page::Settings => "settings",
                     })
                     .show(ui, |ui| match self.app.page {
                         Page::Home => self.home(ui),
+                        Page::Detection => self.detection(ui),
                         Page::Settings => self.settings(ui),
                     });
             });
@@ -297,5 +497,22 @@ impl eframe::App for Window {
         fastframe_titlebar::resize(ui);
         fastframe_titlebar::window_menu(frame, ui.ctx());
         self.app.settings_changed(previous, ui.ctx());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::font_definitions;
+
+    #[test]
+    fn regular_font_uses_the_selected_hinting_setting() {
+        let fonts = font_definitions();
+        let regular = &fonts.font_data["space-grotesk"].tweak;
+        assert_eq!(regular.hinting, Some(false));
+        assert_eq!(regular.subpixel_binning, None);
+        assert_eq!(
+            fonts.families[&egui::FontFamily::Proportional][0],
+            "space-grotesk"
+        );
     }
 }

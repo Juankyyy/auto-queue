@@ -74,6 +74,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         instance,
         settings,
         state: State::Inactive,
+        client: ClientStatus::Unknown,
+        click_sent: false,
+        calibration_result: None,
         log: VecDeque::new(),
         save_due: None,
         page: Page::Home,
@@ -242,7 +245,29 @@ mod options_tests {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
+    Detection,
     Settings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ClientStatus {
+    #[default]
+    Unknown,
+    Available,
+    Unavailable,
+}
+
+impl ClientStatus {
+    fn after(self, event: &Event) -> Self {
+        match event {
+            Event::StateChanged(State::Inactive) | Event::WorkerStopped => Self::Unknown,
+            Event::StateChanged(State::WaitingToClick)
+            | Event::ClientAvailable
+            | Event::WaitingForPrompt => Self::Available,
+            Event::ClientUnavailable => Self::Unavailable,
+            _ => self,
+        }
+    }
 }
 
 struct App {
@@ -252,6 +277,9 @@ struct App {
     instance: Instance,
     settings: Settings,
     state: State,
+    client: ClientStatus,
+    click_sent: bool,
+    calibration_result: Option<Result<(), CalibrationFailure>>,
     log: VecDeque<String>,
     save_due: Option<Instant>,
     page: Page,
@@ -329,6 +357,12 @@ impl App {
     fn state_label(&self) -> &'static str {
         if self.activation.pending() && self.state == State::Inactive {
             self.text().get("Starting", "Activando")
+        } else if self.state == State::Searching && self.client == ClientStatus::Unavailable {
+            self.text()
+                .get("Client unavailable", "Cliente no disponible")
+        } else if self.state == State::Searching && self.client == ClientStatus::Available {
+            self.text()
+                .get("Waiting for match prompt", "Esperando el aviso de partida")
         } else {
             self.text().state(self.state)
         }
@@ -376,6 +410,7 @@ impl App {
         self.activation.cancel();
         self.session = None;
         self.state = State::Inactive;
+        self.client = ClientStatus::Unknown;
         self.update_tray();
         let text = self.text();
         self.log(text.get("The queue worker stopped.", "El motor de cola se detuvo."));
@@ -436,6 +471,11 @@ impl App {
         let events: Vec<_> = self.session.iter().flat_map(Session::events).collect();
         let text = self.text();
         for event in events {
+            let client = self.client.after(&event);
+            if client != self.client {
+                self.client = client;
+                self.update_tray();
+            }
             let message = match event {
                 Event::StateChanged(state) => {
                     self.state = state;
@@ -443,7 +483,10 @@ impl App {
                     self.update_tray();
                     self.text().state(state)
                 }
-                Event::ClickSent => text.get("Accept click sent.", "Clic de aceptación enviado."),
+                Event::ClickSent => {
+                    self.click_sent = true;
+                    text.get("Accept click sent.", "Clic de aceptación enviado.")
+                }
                 Event::ClickSkipped => {
                     text.get("Accept click skipped.", "Se omitió el clic de aceptación.")
                 }
@@ -451,10 +494,12 @@ impl App {
                     "Corner safety stop.",
                     "Parada de emergencia por cursor en la esquina.",
                 ),
-                Event::ClientUnavailable => text.get(
-                    "Cannot capture the League client. Keep it visible and unobstructed on one monitor.",
-                    "No se puede capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
-                ),
+                Event::ClientUnavailable => {
+                    text.get(
+                        "Cannot capture the League client. Keep it visible and unobstructed on one monitor.",
+                        "No se puede capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
+                    )
+                }
                 Event::ClientAvailable => text.get(
                     "The League client can be captured again.",
                     "Se puede volver a capturar el cliente de League.",
@@ -463,9 +508,12 @@ impl App {
                     "Client visible. Waiting for a match prompt.",
                     "Cliente visible. Esperando el aviso de partida.",
                 ),
-                Event::CalibrationSaved => text.get("Template saved.", "Plantilla guardada."),
+                Event::CalibrationSaved => {
+                    self.calibration_result = Some(Ok(()));
+                    text.get("Template saved.", "Plantilla guardada.")
+                }
                 Event::CalibrationFailed(reason) => {
-                    let message = match reason {
+                    let message = match &reason {
                         CalibrationFailure::ClientUnavailable => text.get(
                             "Calibration failed: the League client could not be captured. Keep it visible and unobstructed on one monitor.",
                             "Falló la calibración: no se pudo capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
@@ -487,6 +535,7 @@ impl App {
                             text.get("Calibration safety check failed", "Falló la comprobación de seguridad de la calibración")
                         ),
                     };
+                    self.calibration_result = Some(Err(reason));
                     self.log(message);
                     continue;
                 }

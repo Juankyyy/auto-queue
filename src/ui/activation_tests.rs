@@ -1,5 +1,5 @@
-use super::{Activation, ActivationDecision};
-use lol_auto_queue::engine::State;
+use super::{Activation, ActivationDecision, ClientStatus};
+use lol_auto_queue::engine::{Event, State};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -43,4 +43,26 @@ fn start_timeout_cancels() {
         ActivationDecision::StartFailed
     );
     assert!(!activation.pending());
+}
+
+#[test]
+fn client_status_tracks_engine_events_and_clears_on_stop() {
+    use ClientStatus::{Available, Unavailable, Unknown};
+
+    assert_eq!(
+        Unknown.after(&Event::StateChanged(State::Searching)),
+        Unknown
+    );
+    assert_eq!(Unknown.after(&Event::WaitingForPrompt), Available);
+    assert_eq!(Available.after(&Event::ClientUnavailable), Unavailable);
+    assert_eq!(Unavailable.after(&Event::ClientAvailable), Available);
+    assert_eq!(
+        Unavailable.after(&Event::StateChanged(State::WaitingToClick)),
+        Available
+    );
+    assert_eq!(
+        Available.after(&Event::StateChanged(State::Inactive)),
+        Unknown
+    );
+    assert_eq!(Unavailable.after(&Event::WorkerStopped), Unknown);
 }

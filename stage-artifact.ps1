@@ -42,6 +42,7 @@ try {
     Copy-Item (Join-Path $ui 'NOTICE') (Join-Path $licenses 'FastFrame-NOTICE.txt')
     Copy-Item (Join-Path $ui 'src/icon/lucide/LICENSE.txt') (Join-Path $licenses 'Lucide-LICENSE.txt')
     Copy-Item (Join-Path $fonts 'fonts/Inter-LICENSE.txt') $licenses
+    Copy-Item 'assets/fonts/SpaceGrotesk-OFL.txt' $licenses
     Copy-Item (Join-Path $egui 'fonts/*.txt') $fontLicenses
     Copy-Item (Join-Path $wgpu 'LICENSE.APACHE') (Join-Path $licenses 'Apache-2.0.txt')
     Copy-Item (Join-Path $boost 'LICENSE') (Join-Path $licenses 'BSL-1.0.txt')

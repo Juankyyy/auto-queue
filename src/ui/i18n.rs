@@ -31,4 +31,8 @@ impl Text {
     pub fn settings(self) -> &'static str {
         self.get("Settings", "Ajustes")
     }
+
+    pub fn detection(self) -> &'static str {
+        self.get("Detection", "Detección")
+    }
 }
