@@ -50,6 +50,8 @@ In **Detection**, select **Calibrate** while a match prompt is available. The ap
 
 The app captures the visible League client area and looks for the accept button using recognition templates. It verifies the prompt in a fresh capture before sending Windows input, and checks that the target window is suitable for a click.
 
+If the League client is closed, the bot stops automatically. When the client is open but cannot be captured, the optional event log records it; the Home screen continues to show that the bot is waiting.
+
 Desktop capture cannot see through other windows or recover a minimized, hidden, clipped or off-screen client. The client must fit on one monitor; a secondary monitor is supported. Do not run another auto-accept bot at the same time.
 
 The Spanish client has been tested in one real match-acceptance scenario, and operation on a secondary monitor has also been confirmed. The bundled English template is synthetic and has not been validated against a real English client. Continuous mode and other real-client scenarios remain unverified. See [development and validation](RUST_DEVELOPMENT.md) for details.

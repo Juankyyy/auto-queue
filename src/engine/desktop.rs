@@ -91,6 +91,12 @@ impl Backend for WindowsBackend {
         emergency_stop_requested().map_err(|error| error.to_string())
     }
 
+    fn client_present(&self) -> Result<bool, String> {
+        self.desktop
+            .client_present()
+            .map_err(|error| error.to_string())
+    }
+
     fn observe(&mut self, threshold: f32) -> Result<Observation<Self::Target>, String> {
         let capture = self
             .desktop

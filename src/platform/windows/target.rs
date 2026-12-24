@@ -50,6 +50,48 @@ pub(super) enum Selector {
 }
 
 impl Selector {
+    pub fn client_present(self) -> Result<bool> {
+        let mut windows = Vec::new();
+        unsafe {
+            EnumWindows(
+                Some(collect_windows),
+                LPARAM((&mut windows as *mut Vec<HWND>) as isize),
+            )?;
+        }
+        let mut inaccessible = None;
+        for hwnd in windows {
+            #[cfg(test)]
+            if let Self::OwnedFixture(expected) = self {
+                if hwnd == expected {
+                    return Ok(true);
+                }
+                continue;
+            }
+            if !is_client_class(hwnd) {
+                continue;
+            }
+            let mut process = 0;
+            if unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) } == 0 || process == 0 {
+                continue;
+            }
+            let handle =
+                match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) } {
+                    Ok(handle) => ProcessHandle(handle),
+                    Err(error) => {
+                        inaccessible = Some(error);
+                        continue;
+                    }
+                };
+            if is_client_process(&handle) {
+                return Ok(true);
+            }
+        }
+        match inaccessible {
+            Some(error) => Err(error),
+            None => Ok(false),
+        }
+    }
+
     pub fn find(self) -> Result<Option<Target>> {
         #[cfg(test)]
         if let Self::OwnedFixture(hwnd) = self {

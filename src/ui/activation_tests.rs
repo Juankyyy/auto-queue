@@ -47,7 +47,7 @@ fn start_timeout_cancels() {
 
 #[test]
 fn client_status_tracks_engine_events_and_clears_on_stop() {
-    use ClientStatus::{Available, Unavailable, Unknown};
+    use ClientStatus::{Available, Closed, Unavailable, Unknown};
 
     assert_eq!(
         Unknown.after(&Event::StateChanged(State::Searching)),
@@ -65,4 +65,6 @@ fn client_status_tracks_engine_events_and_clears_on_stop() {
         Unknown
     );
     assert_eq!(Unavailable.after(&Event::WorkerStopped), Unknown);
+    assert_eq!(Unknown.after(&Event::ClientClosed), Closed);
+    assert_eq!(Closed.after(&Event::StateChanged(State::Inactive)), Unknown);
 }

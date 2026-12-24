@@ -254,6 +254,7 @@ enum ClientStatus {
     Unknown,
     Available,
     Unavailable,
+    Closed,
 }
 
 impl ClientStatus {
@@ -264,6 +265,7 @@ impl ClientStatus {
             | Event::ClientAvailable
             | Event::WaitingForPrompt => Self::Available,
             Event::ClientUnavailable => Self::Unavailable,
+            Event::ClientClosed => Self::Closed,
             _ => self,
         }
     }
@@ -358,10 +360,9 @@ impl App {
     fn state_label(&self) -> &'static str {
         if self.activation.pending() && self.state == State::Inactive {
             self.text().get("Starting", "Activando")
-        } else if self.state == State::Searching && self.client == ClientStatus::Unavailable {
-            self.text()
-                .get("Client unavailable", "Cliente no disponible")
-        } else if self.state == State::Searching && self.client == ClientStatus::Available {
+        } else if self.state == State::Inactive && self.client == ClientStatus::Closed {
+            self.text().get("Bot stopped", "Bot detenido")
+        } else if self.state == State::Searching && self.client != ClientStatus::Unknown {
             self.text()
                 .get("Waiting for match prompt", "Esperando el aviso de partida")
         } else {
@@ -383,6 +384,7 @@ impl App {
 
     fn request_activation(&mut self) {
         if self.session.is_some() && self.state == State::Inactive && !self.activation.pending() {
+            self.client = ClientStatus::Unknown;
             self.activation.request();
             self.update_tray();
         }
@@ -494,17 +496,21 @@ impl App {
                 ),
                 Event::ClientUnavailable => {
                     text.get(
-                        "Cannot capture the League client. Keep it visible and unobstructed on one monitor.",
-                        "No se puede capturar el cliente de League. Mantenlo visible, sin cubrir y en un solo monitor.",
+                        "The client cannot be captured right now; a covered match prompt cannot be detected.",
+                        "No se puede capturar el cliente ahora; un aviso de partida cubierto no se puede detectar.",
                     )
                 }
                 Event::ClientAvailable => text.get(
                     "The League client can be captured again.",
                     "Se puede volver a capturar el cliente de League.",
                 ),
+                Event::ClientClosed => text.get(
+                    "League client not found. The bot was stopped.",
+                    "No se encontró el cliente de League. El bot se detuvo.",
+                ),
                 Event::WaitingForPrompt => text.get(
-                    "Client visible. Waiting for a match prompt.",
-                    "Cliente visible. Esperando el aviso de partida.",
+                    "Waiting for a match prompt.",
+                    "Esperando el aviso de partida.",
                 ),
                 Event::CalibrationSaved => {
                     self.calibration_result = Some(Ok(()));

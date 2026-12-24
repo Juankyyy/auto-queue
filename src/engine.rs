@@ -48,6 +48,7 @@ pub enum Event {
     EmergencyStop,
     ClientUnavailable,
     ClientAvailable,
+    ClientClosed,
     WaitingForPrompt,
     CalibrationSaved,
     CalibrationFailed(CalibrationFailure),
@@ -220,6 +221,7 @@ trait Backend {
     type Calibration;
 
     fn emergency_stop(&self) -> Result<bool, String>;
+    fn client_present(&self) -> Result<bool, String>;
     fn observe(&mut self, threshold: f32) -> Result<Observation<Self::Target>, String>;
     fn same_target(&self, old: Self::Target, new: Self::Target) -> bool;
     fn click(&mut self, target: Self::Target, center: [u32; 2]) -> Result<Click, String>;
@@ -348,6 +350,24 @@ impl<B: Backend> Engine<B> {
                 return;
             }
             Ok(false) => {}
+        }
+
+        if !matches!(self.phase, Phase::Calibrating(_)) {
+            match self.backend.client_present() {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.transition(Phase::Inactive, emit);
+                    emit(Event::ClientClosed);
+                    return;
+                }
+                Err(error) => {
+                    self.diagnose(error, now, emit);
+                    if matches!(self.phase, Phase::Waiting { .. }) {
+                        self.skip(emit);
+                    }
+                    return;
+                }
+            }
         }
 
         match self.phase {

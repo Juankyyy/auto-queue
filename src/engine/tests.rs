@@ -10,6 +10,7 @@ struct Fake {
     panic_on_click: bool,
     emergency: bool,
     emergency_error: bool,
+    client_closed: bool,
     cancel_on_observe: Option<Gate>,
     cancel_during_preparation: Option<Gate>,
     images: usize,
@@ -68,6 +69,10 @@ impl Backend for Fake {
         }
         self.saves += 1;
         Ok(())
+    }
+
+    fn client_present(&self) -> Result<bool, String> {
+        Ok(!self.client_closed)
     }
 
     fn release_resources(&mut self) {
@@ -134,6 +139,40 @@ fn prompt(window: u8, snapshot: u8) -> Observation<(u8, u8)> {
         target: (window, snapshot),
         center: [u32::from(snapshot), 7],
     }
+}
+
+#[test]
+fn closed_client_stops_immediately_on_activation() {
+    let mut h = Harness::new(true, []);
+    h.engine.backend.client_closed = true;
+    h.command(Command::Activate, 0);
+    h.run_through(0);
+    assert_eq!(h.engine.phase.state(), State::Inactive);
+    assert!(h.engine.next_check().is_none());
+    assert!(
+        h.events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, Event::ClientClosed))
+    );
+}
+
+#[test]
+fn closed_client_stops_the_bot_and_cancels_a_pending_click() {
+    let mut h = Harness::new(true, [prompt(1, 1), prompt(1, 2)]);
+    h.command(Command::Activate, 0);
+    h.run_through(0);
+    assert_eq!(h.engine.phase.state(), State::WaitingToClick);
+    h.engine.backend.client_closed = true;
+    h.run_through(500);
+    assert_eq!(h.engine.phase.state(), State::Inactive);
+    assert!(h.engine.backend.clicks.is_empty());
+    assert!(
+        h.events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, Event::ClientClosed))
+    );
 }
 
 #[test]

@@ -81,6 +81,10 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    pub fn client_present(&self) -> Result<bool> {
+        self.selector.client_present()
+    }
+
     pub fn capture_client(&mut self) -> Result<Option<ClientCapture<'_>>> {
         self.last_capture = None;
         require_physical_coordinates()?;

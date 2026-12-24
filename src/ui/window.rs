@@ -162,8 +162,7 @@ impl Window {
                 ui.set_min_width(ui.available_width());
                 ui.label(egui::RichText::new(text.get("Bot status", "Estado del bot")).size(12.0).color(MUTED));
                 ui.vertical(|ui| {
-                    let warning = state == State::Searching && self.app.client == ClientStatus::Unavailable;
-                    let color = if warning || !active { GOLD } else { CYAN };
+                    let color = if !active { GOLD } else { CYAN };
                     let state_size = if state == State::Inactive && !active { 32.0 } else { 18.0 };
                     ui.heading(egui::RichText::new(self.app.state_label()).size(state_size).color(color).family(egui::FontFamily::Name("space-bold".into())));
                     let description = if self.app.session.is_none() {
@@ -172,16 +171,18 @@ impl Window {
                         text.get("Starting the bot.", "Activando el bot.")
                     } else {
                         match state {
-                            State::Inactive => text.get("Start the bot when you enter the queue.", "Activa el bot al entrar en cola."),
-                            State::Searching if warning => text.get("Keep the League client visible, unobstructed and on one monitor.", "Mantén el cliente de League visible, sin cubrir y en un solo monitor."),
-                            State::Searching if self.app.client == ClientStatus::Available => text.get("The client is visible. The bot is active.", "El cliente está visible. El bot está activo."),
+                            State::Inactive if self.app.client == ClientStatus::Closed => text.get("The League client was not found. Open it before starting the bot.", "No se encontró el cliente de League. Ábrelo antes de activar el bot."),
+                            State::Inactive => "",
+                            State::Searching if self.app.client != ClientStatus::Unknown => text.get("The bot is active. The match prompt must be visible to accept it.", "El bot está activo. El aviso de partida debe estar visible para aceptarlo."),
                             State::Searching => text.get("Checking the League client.", "Comprobando el cliente de League."),
                             State::WaitingToClick => text.get("Checking the prompt before sending the click.", "Se comprobará el aviso antes de enviar el clic."),
                             State::Cooldown => text.get("Waiting for the current prompt to disappear.", "Esperando a que desaparezca el aviso actual."),
                             State::Calibrating { .. } => text.get("Keep the match prompt visible and unobstructed.", "Mantén el aviso de partida visible y sin cubrir."),
                         }
                     };
-                    ui.label(egui::RichText::new(description).color(MUTED));
+                    if !description.is_empty() {
+                        ui.label(egui::RichText::new(description).color(MUTED));
+                    }
                     if let State::Calibrating { ends_at } = state {
                         let left = ends_at.saturating_duration_since(Instant::now());
                         ui.label(format!("{} s", left.as_secs_f32().ceil()));
@@ -223,8 +224,8 @@ impl Window {
                             )
                         } else {
                             text.get(
-                                "Keep the League client visible and unobstructed on one monitor.",
-                                "Mantén el cliente de League visible, sin cubrir y en un solo monitor.",
+                                "The match prompt must be visible and unobstructed to accept it.",
+                                "El aviso de partida debe estar visible y sin cubrir para aceptarlo.",
                             )
                         })
                         .color(MUTED)
