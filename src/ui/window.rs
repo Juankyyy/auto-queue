@@ -32,7 +32,11 @@ fn font_definitions() -> egui::FontDefinitions {
         ..Default::default()
     });
     let bold =
-        egui::FontData::from_static(include_bytes!("../../assets/fonts/SpaceGrotesk-Bold.ttf"));
+        egui::FontData::from_static(include_bytes!("../../assets/fonts/SpaceGrotesk-Bold.ttf"))
+            .tweak(egui::FontTweak {
+                hinting: Some(false),
+                ..Default::default()
+            });
     fonts
         .font_data
         .insert("space-grotesk".into(), Arc::new(regular));
@@ -160,7 +164,8 @@ impl Window {
                 ui.vertical(|ui| {
                     let warning = state == State::Searching && self.app.client == ClientStatus::Unavailable;
                     let color = if warning || !active { GOLD } else { CYAN };
-                    ui.heading(egui::RichText::new(self.app.state_label()).color(color).family(egui::FontFamily::Name("space-bold".into())));
+                    let state_size = if state == State::Inactive && !active { 32.0 } else { 18.0 };
+                    ui.heading(egui::RichText::new(self.app.state_label()).size(state_size).color(color).family(egui::FontFamily::Name("space-bold".into())));
                     let description = if self.app.session.is_none() {
                         text.get("The queue worker stopped. Restart the application.", "El motor de cola se detuvo. Reinicia la aplicación.")
                     } else if self.app.activation.pending() {
@@ -185,7 +190,7 @@ impl Window {
                             ui.ctx().request_repaint_after(Duration::from_secs_f64(next.max(0.01)));
                         }
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(12.0);
                     ui.add_enabled_ui(self.app.session.is_some(), |ui| {
                         let label = match state {
                             State::Inactive if active => {
@@ -197,7 +202,10 @@ impl Window {
                             }
                             _ => text.get("Stop bot", "Detener bot"),
                         };
-                        if ui.add(Button::primary(label).min_width(ui.available_width()).height(36.0)).clicked() {
+                        let label = egui::RichText::new(label)
+                            .size(20.0)
+                            .family(egui::FontFamily::Name("space-bold".into()));
+                        if ui.add(Button::primary(label).min_width(ui.available_width()).height(46.0)).clicked() {
                             if !active {
                                 self.app.request_activation();
                                 ui.ctx().request_repaint();
@@ -511,11 +519,14 @@ mod tests {
     use super::font_definitions;
 
     #[test]
-    fn regular_font_uses_the_selected_hinting_setting() {
+    fn space_grotesk_fonts_use_the_selected_hinting_setting() {
         let fonts = font_definitions();
         let regular = &fonts.font_data["space-grotesk"].tweak;
+        let bold = &fonts.font_data["space-grotesk-bold"].tweak;
         assert_eq!(regular.hinting, Some(false));
         assert_eq!(regular.subpixel_binning, None);
+        assert_eq!(bold.hinting, Some(false));
+        assert_eq!(bold.subpixel_binning, None);
         assert_eq!(
             fonts.families[&egui::FontFamily::Proportional][0],
             "space-grotesk"
