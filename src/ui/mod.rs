@@ -75,7 +75,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings,
         state: State::Inactive,
         client: ClientStatus::Unknown,
-        click_sent: false,
         calibration_result: None,
         log: VecDeque::new(),
         save_due: None,
@@ -278,7 +277,6 @@ struct App {
     settings: Settings,
     state: State,
     client: ClientStatus,
-    click_sent: bool,
     calibration_result: Option<Result<(), CalibrationFailure>>,
     log: VecDeque<String>,
     save_due: Option<Instant>,
@@ -344,6 +342,9 @@ impl Activation {
 
 impl App {
     fn log(&mut self, line: impl Into<String>) {
+        if !self.settings.log_visible {
+            return;
+        }
         if self.log.len() == LOG_LIMIT {
             self.log.pop_front();
         }
@@ -483,10 +484,7 @@ impl App {
                     self.update_tray();
                     self.text().state(state)
                 }
-                Event::ClickSent => {
-                    self.click_sent = true;
-                    text.get("Accept click sent.", "Clic de aceptación enviado.")
-                }
+                Event::ClickSent => text.get("Accept click sent.", "Clic de aceptación enviado."),
                 Event::ClickSkipped => {
                     text.get("Accept click skipped.", "Se omitió el clic de aceptación.")
                 }

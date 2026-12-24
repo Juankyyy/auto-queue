@@ -144,11 +144,17 @@ impl Window {
         let text = self.app.text();
         let state = self.app.state;
         let active = state != State::Inactive || self.app.activation.pending();
-        egui::Frame::new()
+        let height_id = ui.scope_id().with("home-card-height");
+        let previous_height = ui.ctx().data(|data| data.get_temp::<f32>(height_id));
+        if let Some(height) = previous_height {
+            ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
+        }
+        let card = egui::Frame::new()
             .fill(CARD)
             .corner_radius(10)
             .inner_margin(16)
             .show(ui, |ui| {
+                ui.vertical(|ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(egui::RichText::new(text.get("Bot status", "Estado del bot")).size(12.0).color(MUTED));
                 ui.vertical(|ui| {
@@ -200,25 +206,35 @@ impl Window {
                             }
                         }
                     });
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(if active {
+                            text.get(
+                                "Emergency stop: move the cursor to a primary-monitor corner.",
+                                "Parada de emergencia: lleva el cursor a una esquina del monitor principal.",
+                            )
+                        } else {
+                            text.get(
+                                "Keep the League client visible and unobstructed on one monitor.",
+                                "Mantén el cliente de League visible, sin cubrir y en un solo monitor.",
+                            )
+                        })
+                        .color(MUTED)
+                        .size(12.0),
+                    );
+                });
                 });
             });
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(if active {
-                text.get(
-                    "Emergency stop: move the cursor to a primary-monitor corner.",
-                    "Parada de emergencia: lleva el cursor a una esquina del monitor principal.",
-                )
-            } else {
-                text.get(
-                    "Keep the League client visible and unobstructed on one monitor.",
-                    "Mantén el cliente de League visible, sin cubrir y en un solo monitor.",
-                )
-            })
-            .color(MUTED)
-            .size(12.0),
-        );
-        ui.add_space(6.0);
+        let height = card.response.rect.height();
+        if previous_height != Some(height) {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(height_id, height));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn queue_mode(&mut self, ui: &mut egui::Ui) {
+        let text = self.app.text();
         GroupBox::new()
             .title(text.get("Queue mode", "Modo de cola"))
             .fill()
@@ -248,40 +264,6 @@ impl Window {
                     .color(MUTED),
                 );
             });
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(text.get("Last result", "Último resultado"))
-                .size(12.0)
-                .color(MUTED),
-        );
-        ui.label(if self.app.click_sent {
-            text.get("Accept click sent during this session. Server acceptance is not confirmed.", "Clic de aceptación enviado durante esta sesión. La aceptación del servidor no está confirmada.")
-        } else {
-            text.get("No accept click sent in this session.", "Aún no se ha enviado ningún clic de aceptación en esta sesión.")
-        });
-        ui.separator();
-        let mut log_visible = self.app.settings.log_visible;
-        Disclosure::new(text.get("Event log", "Registro de actividad"))
-            .id_salt("event-log-disclosure")
-            .open(&mut log_visible)
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .fill(CARD)
-                    .corner_radius(8)
-                    .inner_margin(8)
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("event-log")
-                            .max_height(120.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                for entry in &self.app.log {
-                                    ui.label(entry);
-                                }
-                            });
-                    });
-            });
-        self.app.settings.log_visible = log_visible;
     }
 
     fn detection(&mut self, ui: &mut egui::Ui) {
@@ -396,6 +378,8 @@ impl Window {
 
     fn settings(&mut self, ui: &mut egui::Ui) {
         let text = self.app.text();
+        self.queue_mode(ui);
+        ui.add_space(10.0);
         GroupBox::new()
             .title(text.get("Application", "Aplicación"))
             .fill()
@@ -422,6 +406,27 @@ impl Window {
                     "Use responsibly and follow Riot's terms.",
                     "Usa la aplicación de forma responsable y respeta los términos de Riot.",
                 ));
+            });
+        ui.add_space(10.0);
+        GroupBox::new()
+            .title(text.get("Event log", "Registro de actividad"))
+            .fill()
+            .show(ui, |ui| {
+                ui.add(Toggle::new(
+                    &mut self.app.settings.log_visible,
+                    text.get("Record activity", "Registrar actividad"),
+                ));
+                if self.app.settings.log_visible {
+                    egui::ScrollArea::vertical()
+                        .id_salt("event-log")
+                        .max_height(120.0)
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            for entry in &self.app.log {
+                                ui.label(entry);
+                            }
+                        });
+                }
             });
     }
 }
@@ -482,6 +487,7 @@ impl eframe::App for Window {
                 };
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
                     .id_salt(match self.app.page {
                         Page::Home => "home",
                         Page::Detection => "detection",
